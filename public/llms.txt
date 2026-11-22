@@ -1,19 +1,38 @@
-# Hinged Box Generator
+# 3D Print Hub
+
+Browser tools for 3D printing. Everything runs locally in the browser; the user downloads STL files.
+Hub: https://gaggioaxel.github.io/3d-print-hub/
+
+For people: every page has a "Use with AI" button that shows copy-paste instructions for an AI assistant.
+This file is the same information for agents that fetch it directly.
+
+You are helping a user design a 3D-printable model with these free web tools. Answer with a clickable link built
+from a tool URL plus query parameters; the user opens it, checks the 3D preview and presses Download.
+Ask first what it will hold, the maximum size and the printer bed size. Unknown params are ignored, values are clamped.
+
+Tools:
+- Hinged Box: https://gaggioaxel.github.io/3d-print-hub/box/  (parametric box with hinge, latch and compartment insert)
+- Phone Case: https://gaggioaxel.github.io/3d-print-hub/phone-case/  (custom-fit phone case)
+
+Legacy links of the form https://gaggioaxel.github.io/3d-print-hub/?width=120&... are redirected to the box tool.
+Per-tool instructions follow; tool pages are static, so a URL is enough to hand a configured design to the user.
+
+# Hinged Box
 
 A web page that generates a 3D-printable box: hinge with exactly 4 joints (print-in-place or snap-on
 clip, no hardware), snap latch, and a separate insert with compartments. Everything runs in the browser; the user downloads STL files.
-Page: https://gaggioaxel.github.io/hinged-box-generator/
+Page: https://gaggioaxel.github.io/3d-print-hub/box/
 
-## 1. Give someone a box: build a link (no browser needed)
+### 1. Give someone a box: build a link (no browser needed)
 
 Write a URL like this and hand it to the user. It opens the configured box, ready to download:
 
-  https://gaggioaxel.github.io/hinged-box-generator/?width=120&depth=80&height=40&wave=0&latch=1&rows=3,2,1
+  https://gaggioaxel.github.io/3d-print-hub/box/?width=120&depth=80&height=40&wave=0&latch=1&rows=3,2,1
 
 All parameters are optional (missing = default). Values out of range are clamped; unknown or invalid
 parameters are ignored (the page shows a small notice). All sizes are millimetres.
 
-### Parameters
+#### Parameters
 
 | name | meaning | min..max | default |
 |------|---------|----------|---------|
@@ -36,7 +55,7 @@ parameters are ignored (the page shows a small notice). All sizes are millimetre
 | cols | compartment layout, see below | list | |
 | handle | which divider is the finger-slot handle | N or none | automatic |
 
-### Compartment layout: rows / cols / grid
+#### Compartment layout: rows / cols / grid
 
 The insert interior is split with comma-separated counts (each 1..12, at most 12 items).
 Booleans: 1/0 (also true/false).
@@ -61,16 +80,16 @@ Examples:
 - Even 3x2 grid: `?width=150&depth=100&height=40&grid=3x2`
 - Your own example, 3+2+1 compartments: `?width=150&depth=100&height=40&rows=3,2,1`
 
-### Exact or advanced configs
+#### Exact or advanced configs
 
 `#config=<base64url(JSON)>` or `?config=<URL-encoded JSON>` takes a full params object, including `walls`
-(arbitrary divider segments; format in section 2 schema()). Individual query params override config.
+(arbitrary divider segments; format in part 2 schema()). Individual query params override config.
 Example (URL-encoded JSON):
   ?config=%7B%22width%22%3A120%2C%22walls%22%3A%5B%7B%22axis%22%3A%22X%22%2C%22f%22%3A0.5%2C%22a%22%3A0%2C%22b%22%3A1%7D%5D%7D
 URL params take precedence over the user's saved settings. The page's "Copy link" button produces the
 short form above whenever the layout can be written with rows, cols or grid, and #config otherwise.
 
-## 2. Browser API (if you can run JavaScript in the page, e.g. Playwright or the console)
+### 2. Browser API (if you can run JavaScript in the page, e.g. Playwright or the console)
 
 `window.hingedBox` (wait for `await hingedBox.ready` first):
 
@@ -93,7 +112,7 @@ short form above whenever the layout can be written with rows, cols or grid, and
 
 ```js
 // Playwright
-await page.goto('https://gaggioaxel.github.io/hinged-box-generator/');
+await page.goto('https://gaggioaxel.github.io/3d-print-hub/box/');
 const info = await page.evaluate(async () => {
   await hingedBox.ready;
   return hingedBox.setParams({ width: 120, depth: 80, height: 40, wave: false });
@@ -102,7 +121,7 @@ const b64 = await page.evaluate(() => hingedBox.getSTL('box', { format: 'base64'
 require('fs').writeFileSync('box.stl', Buffer.from(b64, 'base64'));
 ```
 
-## 3. Command line (Node, from a clone of the repository; `npm install` first)
+### 3. Command line (Node, from a clone of the repository; `npm install` first)
 
   node cli.mjs --width 120 --depth 80 --height 40 --rows 3,2,1 --out out/
   node cli.mjs --config config.json --json      # only print the info JSON
@@ -111,3 +130,85 @@ require('fs').writeFileSync('box.stl', Buffer.from(b64, 'base64'));
 Flags are the same names as the URL params (`--wave`/`--no-wave`, `--rows 3,2,1`, ...). It writes
 `hinged-box_WxDxH.stl` (`--hinge snap` for the clip hinge) and `hinged-box_WxDxH_insert.stl` and prints the same info JSON as getInfo()
 (plus `url`, the shareable link, and `written`).
+
+# Phone Case
+
+A web page that generates a custom-fit, 3D-printable protective phone case from Apple's dimensional drawings:
+rear camera opening (optional guard ring), side button cutouts or flexible covers, Lightning and speaker cutouts,
+a screen lip that rises above the glass without touching it (45 degree underside, no supports), optional corner bumpers.
+Everything runs in the browser; the user downloads one STL (already in print pose: back on the bed, opening up).
+Page: https://gaggioaxel.github.io/3d-print-hub/phone-case/
+
+Material: TPU 95A recommended. The lip has to flex over the phone, so rigid PLA/PETG cases are hard to fit
+(raise `clearance` to 0.4+ and expect a tight fit). `buttons=cover` is meant for TPU.
+
+### 1. Give someone a phone case: build a link (no browser needed)
+
+  https://gaggioaxel.github.io/3d-print-hub/phone-case/?model=iphone-12-mini&wall=1.6&back=1.4&lip=1.2&buttons=cover
+
+All parameters are optional (missing = default). Values out of range are clamped; unknown or invalid
+parameters are ignored (the page shows a small notice). All sizes are millimetres.
+
+Supported models (`model=`): `iphone-12-mini` (iPhone 12 mini, MagSafe), `iphone-xr` (iPhone XR). Short forms like `xr` or `12mini` are accepted.
+More phones are added as entries in `src/phone-case/phones.js`.
+
+#### Parameters
+
+| name | meaning | min..max | default |
+|------|---------|----------|---------|
+| model | phone model id | iphone-12-mini or iphone-xr | iphone-12-mini |
+| wall | side wall thickness | 1..3 | 1.6 |
+| back | back plate thickness (iPhone 12 mini / MagSafe: 2.1 or less; the page warns above) | 0.8..3 | 1.4 |
+| clearance | gap between phone and case on every side (TPU 0.2-0.3, rigid 0.4+) | 0.1..1 | 0.3 |
+| lip | lip top height above the glass (raised automatically if too low for the support-free chamfer; never covers the glass) | 0.6..3 | 1.2 |
+| cameraMargin | camera opening margin around the camera plateau | 0.3..2 | 1 |
+| cameraRing | camera guard ring height above the camera plateau (0 = none; only shows once it passes the case back, then the back needs supports) | 0..3 | 0 |
+| buttons | `cutout` (open slots) or `cover` (thin flexible wall with a bump over volume and side buttons, for TPU; the silent switch is always cut out) | cutout or cover | cutout |
+| buttonMargin | cutout margin around each button | 0.2..1.5 | 0.5 |
+| bumper | extra wall thickness at the four corners | 0..3 | 0 |
+
+Examples:
+- Default 12 mini case: `?model=iphone-12-mini`
+- XR, thicker wall, corner bumpers: `?model=iphone-xr&wall=2&bumper=1.5`
+- 12 mini with covered buttons (TPU): `?model=iphone-12-mini&buttons=cover`
+- Rigid filament, looser fit: `?model=iphone-xr&clearance=0.45&wall=2`
+
+#### Exact configs
+
+`#config=<base64url(JSON)>` or `?config=<URL-encoded JSON>` takes a params object, e.g. `{"model":"iphone-xr","wall":2}`.
+Individual query params override config. URL params take precedence over the user's saved settings.
+The page's "Copy link" button produces the short form above.
+
+### 2. Browser API (if you can run JavaScript in the page, e.g. Playwright or the console)
+
+`window.phoneCase` (wait for `await phoneCase.ready` first):
+
+- `version`, `ready` (Promise)
+- `getParams()` -> copy of the current params; `setParams(partial, {replace=false})` -> Promise<info>
+  (merges, clamps, updates UI and rebuilds immediately); `reset()` -> Promise<info>
+- `getInfo()` -> JSON: model, phone (size, confidence, notes), outer (width, height, thickness), lip, camera, openings,
+  parts.case (volumeCm3, grams for TPU 1.21 and PLA 1.24 g/cm3), printing, files, params, warnings
+- `schema()` -> limits, defaults and descriptions; enums for model and buttons
+- `getSTL('case'|'phone', {format:'arraybuffer'|'base64'})`, `download()` (case = print pose, on the bed; phone = reference body)
+- `setGhost(bool)` shows or hides the translucent phone in the preview
+- event `phonecase:change` on `window` after every rebuild, `detail` = info
+
+```js
+// Playwright
+await page.goto('https://gaggioaxel.github.io/3d-print-hub/phone-case/');
+const info = await page.evaluate(async () => {
+  await phoneCase.ready;
+  return phoneCase.setParams({ model: 'iphone-xr', wall: 2, buttons: 'cover' });
+});
+const b64 = await page.evaluate(() => phoneCase.getSTL('case', { format: 'base64' }));
+require('fs').writeFileSync('case.stl', Buffer.from(b64, 'base64'));
+```
+
+### 3. Command line (Node, from a clone of the repository; `npm install` first)
+
+  node cli.mjs --tool phone-case --model iphone-xr --wall 1.6 --buttons cover --out out/
+  node cli.mjs --tool phone-case --model iphone-12-mini --json     # only print the info JSON
+  node cli.mjs --tool phone-case --help
+
+Flags are the same names as the URL params. It writes `phone-case_<model>.stl` and prints the same info JSON as
+getInfo() (plus `url`, the shareable link, and `written`).

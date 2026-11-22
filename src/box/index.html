@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Hinged Box Generator</title>
-<link rel="alternate" type="text/plain" href="llms.txt" title="Instructions for AI agents">
+<title>Hinged Box Generator · 3D Print Hub</title>
+<link rel="alternate" type="text/plain" href="../llms.txt" title="Instructions for AI agents">
 <meta name="description" content="Parametric 3D-printable box with a print-in-place hinge, snap latch and a compartment insert. Runs in the browser, exports STL.">
 <style>
 :root {
@@ -67,6 +67,8 @@ header { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
 header svg { flex: none; color: var(--accent); }
 h1 { font-size: 16px; margin: 0; font-weight: 650; letter-spacing: -.01em; }
 header p { margin: 0; color: var(--muted); font-size: 12px; }
+.hub-link { color: var(--accent); text-decoration: none; }
+.hub-link:hover { text-decoration: underline; }
 section { border-top: 1px solid var(--line); padding: 12px 0 6px; }
 section > h2 {
   font-size: 11px; text-transform: uppercase; letter-spacing: .06em;
@@ -112,6 +114,7 @@ main { position: relative; min-width: 0; background: var(--viewport); }
 .primary:disabled { opacity: .6; cursor: progress; }
 .secondary { background: var(--insert); color: #2a2418; }
 [hidden] { display: none !important; }
+#ai .aib-btn { padding: 8px 14px; }
 .ghost { background: var(--panel); box-shadow: var(--shadow); }
 .dock {
   position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%);
@@ -155,6 +158,7 @@ main { position: relative; min-width: 0; background: var(--viewport); }
     <div>
       <h1>Hinged Box Generator</h1>
       <p>No hardware, no supports</p>
+      <p><a class="hub-link" href="../">&larr; 3D Print Hub</a></p>
     </div>
   </header>
   <div id="controls"></div>
@@ -183,6 +187,7 @@ main { position: relative; min-width: 0; background: var(--viewport); }
   <div class="overlay" id="loading">Loading geometry engine…</div>
   <dl class="stats" id="stats"></dl>
   <div class="top-right">
+    <div id="ai"></div>
     <button class="primary" id="download" disabled>
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>
       Download box

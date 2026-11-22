@@ -3,13 +3,17 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import Module from 'manifold-3d';
-import { DEFAULTS, LIMITS, sanitize, buildModel } from './src/geometry.js';
-import { buildInfo, buildSchema, buildSTL, stlFileNames, resolveConfig, parseUrl, buildShareUrl, NUMERIC_KEYS, BOOLEAN_KEYS } from './src/info.js';
+import { DEFAULTS, LIMITS, sanitize, buildModel } from './src/box/geometry.js';
+import * as phone from './src/phone-case/info.js';
+import { sanitize as phoneSanitize, buildModel as buildPhone, LIMITS as PHONE_LIMITS, PHONE_IDS } from './src/phone-case/geometry.js';
+import { buildInfo, buildSchema, buildSTL, stlFileNames, resolveConfig, parseUrl, buildShareUrl, NUMERIC_KEYS, BOOLEAN_KEYS } from './src/box/info.js';
 
 const HELP = `Usage: node cli.mjs [options]
 
 Generates a hinged box (print-in-place or snap-on clip hinge, snap latch) and its insert as STL files
 and prints the model info as JSON on stdout.
+
+Tools: --tool box (default) | --tool phone-case (run: node cli.mjs --tool phone-case --help)
 
 Options:
   --width N --depth N --height N      outer size in mm
@@ -34,7 +38,79 @@ Example: node cli.mjs --width 120 --depth 80 --height 40 --rows 3,2,1 --out out/
 
 function fail(msg) { console.error(`error: ${msg}\n(run with --help)`); process.exit(2); }
 
-const args = process.argv.slice(2);
+const PHONE_HELP = `Usage: node cli.mjs --tool phone-case [options]
+
+Generates a custom-fit phone case (print pose: back on the bed, opening up) as an STL file and prints the
+model info as JSON on stdout (with the shareable "url").
+
+Options:
+  --model ID          ${PHONE_IDS.join(' | ')} (default iphone-12-mini)
+  --wall --back --clearance --lip --cameraMargin --cameraRing --buttonMargin --bumper N    (mm)
+  --buttons cutout|cover    side buttons: open slots, or a thin flexible wall with a bump (TPU)
+  --config FILE|JSON  params as a JSON file path or inline JSON (CLI flags override it)
+  --out DIR           output directory (default: current directory)
+  --json              print only the info JSON, write no files
+  --schema            print the parameter schema and exit
+  --help              this text
+
+Ranges (mm): ${Object.entries(PHONE_LIMITS).map(([k, v]) => `${k} ${v[0]}..${v[1]}`).join(', ')}
+Out-of-range values are clamped, unknown ones ignored (see "warnings" in the output).
+File: phone-case_<model>.stl. Material: TPU 95A recommended.
+Example: node cli.mjs --tool phone-case --model iphone-xr --wall 1.6 --buttons cover --out out/
+`;
+
+async function runPhone(rest) {
+  const opts = { out: '.', json: false };
+  const query = new URLSearchParams();
+  let config = {};
+  for (let i = 0; i < rest.length; i++) {
+    let a = rest[i];
+    if (!a.startsWith('--')) fail(`unexpected argument "${a}"`);
+    a = a.slice(2);
+    let val = null;
+    const eq = a.indexOf('=');
+    if (eq >= 0) { val = a.slice(eq + 1); a = a.slice(0, eq); }
+    const next = () => { if (val != null) return val; if (i + 1 >= rest.length) fail(`--${a} needs a value`); return rest[++i]; };
+    if (a === 'help' || a === 'h') { console.log(PHONE_HELP); process.exit(0); }
+    else if (a === 'schema') { console.log(JSON.stringify(phone.buildSchema(), null, 2)); process.exit(0); }
+    else if (a === 'json') opts.json = true;
+    else if (a === 'out') opts.out = next();
+    else if (a === 'config') {
+      const t = next();
+      try { config = JSON.parse(t.trim().startsWith('{') ? t : readFileSync(t, 'utf8')); } catch (e) { fail(`cannot read config: ${e.message}`); }
+    } else if (phone.KNOWN_KEYS.includes(a) || ['lipHeight', 'button', 'phone'].includes(a)) query.set(a, next());
+    else fail(`unknown option --${a}`);
+  }
+  const parsed = phone.parseUrl(`?${query}`, '');
+  const fromCfg = phone.resolveConfig(phoneSanitize({}), { params: config, ignored: [] });
+  const { params, ignored, clamped } = phone.resolveConfig(fromCfg.params, parsed);
+  const warnings = [...fromCfg.ignored, ...fromCfg.clamped.map((c) => `Clamped ${c}`), ...ignored.map((m) => `Ignored: ${m}`), ...clamped.map((c) => `Clamped ${c}`)];
+  const wasm = await Module();
+  wasm.setup();
+  const model = buildPhone(wasm, params);
+  const info = phone.buildInfo(model, warnings);
+  info.url = phone.buildShareUrl(model.params, 'https://gaggioaxel.github.io/3d-print-hub/phone-case/');
+  if (!opts.json) {
+    mkdirSync(opts.out, { recursive: true });
+    const path = join(opts.out, phone.stlFileName(model.params));
+    writeFileSync(path, Buffer.from(phone.buildSTL(model, 'case')));
+    info.written = [path];
+    console.error(`wrote ${path}`);
+  }
+  console.log(JSON.stringify(info, null, 2));
+}
+
+let args = process.argv.slice(2);
+{
+  const ti = args.findIndex((a) => a === '--tool' || a.startsWith('--tool='));
+  if (ti >= 0) {
+    const eq = args[ti].indexOf('=');
+    const tool = eq >= 0 ? args[ti].slice(eq + 1) : args[ti + 1];
+    args = args.filter((_, i) => i !== ti && !(eq < 0 && i === ti + 1));
+    if (tool === 'phone-case' || tool === 'phone') { await runPhone(args); process.exit(0); }
+    if (tool !== 'box') fail(`unknown tool "${tool}" (use box or phone-case)`);
+  }
+}
 const opts = { out: '.', json: false };
 const query = new URLSearchParams();
 let config = {};
@@ -71,7 +147,7 @@ const wasm = await Module();
 wasm.setup();
 const model = buildModel(wasm, params);
 const info = buildInfo(model, warnings);
-info.url = buildShareUrl(model.params, 'https://gaggioaxel.github.io/hinged-box-generator/');
+info.url = buildShareUrl(model.params, 'https://gaggioaxel.github.io/3d-print-hub/box/');
 
 if (!opts.json) {
   mkdirSync(opts.out, { recursive: true });

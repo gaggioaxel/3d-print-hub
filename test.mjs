@@ -4,7 +4,7 @@
 // Run: node test.mjs            named cases + 40 random configurations
 //      node test.mjs 200        named cases + 200 random configurations
 import Module from 'manifold-3d';
-import { buildModel, openLid, printLid, LIMITS } from './src/geometry.js';
+import { buildModel, openLid, printLid, LIMITS } from './src/box/geometry.js';
 
 const wasm = await Module();
 wasm.setup();

@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phone Case Generator · 3D Print Hub</title>
+<link rel="alternate" type="text/plain" href="../llms.txt" title="Instructions for AI agents">
+<meta name="description" content="Custom-fit 3D-printable phone case from Apple's dimensional drawings (iPhone 12 mini, iPhone XR). Camera, button and port cutouts, screen lip, TPU-ready. Runs in the browser, exports STL.">
+<style>
+:root {
+  --bg: #f3f2ef;
+  --panel: #ffffff;
+  --panel-2: #f7f6f3;
+  --line: #e2e0da;
+  --text: #22211f;
+  --muted: #77736b;
+  --accent: #d9692b;
+  --accent-ink: #ffffff;
+  --track: #e6e3dc;
+  --viewport: #e9e7e2;
+  --grid-a: #d3d0c8;
+  --grid-b: #dcd9d2;
+  --model: #e0743a;
+  --edge: #8a3d14;
+  --ghost: #5b8bd6;
+  --shadow: 0 1px 2px rgba(0,0,0,.06), 0 4px 16px rgba(0,0,0,.06);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #181817;
+    --panel: #212120;
+    --panel-2: #2a2a28;
+    --line: #353532;
+    --text: #ecebe7;
+    --muted: #9b978f;
+    --accent: #ef7d3f;
+    --accent-ink: #1a1308;
+    --track: #3a3a37;
+    --viewport: #1d1d1c;
+    --grid-a: #3a3a37;
+    --grid-b: #2c2c2a;
+    --model: #e6793e;
+    --edge: #5a260a;
+    --ghost: #6f9be0;
+    --shadow: 0 1px 2px rgba(0,0,0,.3), 0 4px 16px rgba(0,0,0,.3);
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font: 13px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif;
+  display: grid;
+  grid-template-columns: 320px 1fr;
+  overflow: hidden;
+}
+aside {
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+  overflow-y: auto;
+  padding: 16px 16px 24px;
+}
+header { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+header svg { flex: none; color: var(--accent); }
+h1 { font-size: 16px; margin: 0; font-weight: 650; letter-spacing: -.01em; }
+header p { margin: 0; color: var(--muted); font-size: 12px; }
+.hub-link { color: var(--accent); text-decoration: none; }
+.hub-link:hover { text-decoration: underline; }
+section { border-top: 1px solid var(--line); padding: 12px 0 6px; }
+section > h2 {
+  font-size: 11px; text-transform: uppercase; letter-spacing: .06em;
+  color: var(--muted); margin: 0 0 8px; font-weight: 600;
+  display: flex; align-items: center; justify-content: space-between;
+}
+.field { display: grid; grid-template-columns: 1fr 84px; gap: 4px 10px; align-items: center; margin-bottom: 10px; }
+.field label { grid-column: 1 / -1; display: flex; justify-content: space-between; color: var(--text); }
+.field label small { color: var(--muted); }
+.num { position: relative; }
+.num input {
+  width: 100%; padding: 5px 26px 5px 8px; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--panel-2); color: var(--text); font: inherit; font-variant-numeric: tabular-nums; text-align: right;
+}
+.num span { position: absolute; right: 7px; top: 50%; transform: translateY(-50%); color: var(--muted); font-size: 11px; pointer-events: none; }
+input[type=range] { width: 100%; accent-color: var(--accent); margin: 0; }
+.toggle { display: flex; align-items: center; gap: 8px; cursor: pointer; user-select: none; text-transform: none; letter-spacing: 0; font-size: 13px; color: var(--text); font-weight: 500; }
+.toggle input { accent-color: var(--accent); width: 16px; height: 16px; margin: 0; }
+.field.disabled, .toggle.disabled, section.disabled { opacity: .45; pointer-events: none; }
+.hint { color: var(--muted); font-size: 12px; margin: 2px 0 8px; }
+.row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; align-items: center; }
+button {
+  font: inherit; border: 1px solid var(--line); background: var(--panel-2); color: var(--text);
+  border-radius: 6px; padding: 5px 10px; cursor: pointer;
+}
+button:hover { border-color: var(--muted); }
+main { position: relative; min-width: 0; background: var(--viewport); }
+#view { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+.top-right { position: absolute; top: 14px; right: 14px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.primary {
+  background: var(--accent); color: var(--accent-ink); border: none; font-weight: 650;
+  padding: 10px 16px; border-radius: 8px; display: inline-flex; align-items: center; gap: 8px; box-shadow: var(--shadow);
+}
+.primary:hover { filter: brightness(1.05); }
+.primary:disabled { opacity: .6; cursor: progress; }
+[hidden] { display: none !important; }
+#ai .aib-btn { padding: 8px 14px; }
+.ghost { background: var(--panel); box-shadow: var(--shadow); }
+.stats {
+  position: absolute; left: 14px; top: 14px; background: var(--panel); border: 1px solid var(--line);
+  border-radius: 8px; padding: 8px 12px; box-shadow: var(--shadow); font-variant-numeric: tabular-nums;
+  display: grid; grid-template-columns: auto auto; gap: 2px 12px; font-size: 12px;
+}
+.stats dt { color: var(--muted); }
+.stats dd { margin: 0; text-align: right; }
+.overlay {
+  position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted);
+  pointer-events: none; font-size: 13px;
+}
+.busy { position: absolute; right: 14px; bottom: 16px; color: var(--muted); font-size: 12px; opacity: 0; transition: opacity .2s; }
+.busy.on { opacity: 1; }
+.notice { position: absolute; left: 50%; transform: translateX(-50%); bottom: 72px; width: min(520px, calc(100% - 32px)); background: var(--panel); border: 1px solid var(--accent); border-radius: 8px; padding: 8px 12px; box-shadow: var(--shadow); font-size: 12px; z-index: 5; }
+.notice button { float: right; margin-left: 8px; }
+.note { color: var(--muted); font-size: 12px; margin-top: 10px; }
+@media (max-width: 760px) {
+  body { grid-template-columns: 1fr; grid-template-rows: 55vh 1fr; overflow: auto; }
+  main { grid-row: 1; }
+  aside { grid-row: 2; border-right: none; border-top: 1px solid var(--line); padding: 16px; }
+  .stats { display: none; }
+}
+select {
+  width: 100%; padding: 7px 8px; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--panel-2); color: var(--text); font: inherit; margin-bottom: 10px;
+}
+.warn { margin: 8px 0 0; padding: 8px 10px; border: 1px solid var(--accent); border-radius: 8px; font-size: 12px; background: var(--panel-2); }
+.warn ul { margin: 0; padding-left: 16px; }
+.material { margin-top: 10px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); font-size: 12px; }
+.stats { max-width: min(330px, calc(100% - 28px)); }
+.stats dd { text-align: right; }
+</style>
+</head>
+<body>
+<aside>
+  <header>
+    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="6" y="2.5" width="12" height="19" rx="2.6"/><rect x="13" y="4.8" width="3.4" height="3.4" rx="1.4"/><path d="M10.5 19h3"/></svg>
+    <div>
+      <h1>Phone Case Generator</h1>
+      <p>Fitted to the exact phone, no supports</p>
+      <p><a class="hub-link" href="../">&larr; 3D Print Hub</a></p>
+    </div>
+  </header>
+  <section>
+    <h2>Phone</h2>
+    <select id="model" aria-label="Phone model"></select>
+    <p class="hint" id="phoneNote"></p>
+  </section>
+  <div id="controls"></div>
+  <section>
+    <h2>Settings</h2>
+    <div class="row"><button id="reset">Reset to defaults</button><button id="copyLink" title="Copy a link that opens this exact case">Copy link</button></div>
+    <div class="warn" id="warnings" hidden></div>
+    <div class="material"><strong>Material: TPU 95A recommended.</strong> The lip has to flex over the phone, so rigid PLA or PETG cases are hard to fit (and can crack the lip when pushed on): if you must use them, raise the clearance to 0.4 mm or more.</div>
+    <p class="note">The STL is ready to print: the back is on the bed and the opening points up, no supports needed. Phone sizes come from Apple's dimensional drawings; corner radii are estimates, so check the first print and adjust the clearance.</p>
+  </section>
+</aside>
+<main>
+  <canvas id="view"></canvas>
+  <div class="overlay" id="loading">Loading geometry engine…</div>
+  <dl class="stats" id="stats"></dl>
+  <div class="top-right">
+    <div id="ai"></div>
+    <button class="primary" id="download" disabled>
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>
+      Download STL
+    </button>
+    <label class="ghost toggle" style="padding:6px 10px;border-radius:8px"><input type="checkbox" id="ghost" checked> Show phone</label>
+    <button class="ghost" id="fit">Fit view</button>
+  </div>
+  <div class="notice" id="notice" role="status" hidden><span></span> <button id="noticeClose" aria-label="Dismiss notice">×</button></div>
+  <div class="busy" id="busy">Computing…</div>
+</main>
+<script>/*APP*/</script>
+</body>
+</html>

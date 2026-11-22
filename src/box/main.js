@@ -2,10 +2,12 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import Module from 'manifold-3d';
-import wasmBinary from '../node_modules/manifold-3d/manifold.wasm';
+import wasmBinary from '../../node_modules/manifold-3d/manifold.wasm';
 import { DEFAULTS, LIMITS, sanitize, derive, buildModel, cellsOf, cellAt } from './geometry.js';
 import { buildInfo, buildSchema, buildSTL, stlFileNames, toBase64, mergeParams, parseUrl, resolveConfig, buildShareUrl } from './info.js';
-import { version } from '../package.json';
+import { version } from '../../package.json';
+import { mountAiButton } from '../shared/ai-button.js';
+import { boxPrompt } from './prompt.js';
 
 const STORE = 'hinged-box-generator:v1';
 const $ = (id) => document.getElementById(id);
@@ -744,6 +746,12 @@ Module({ wasmBinary })
     rejectReady(err);
   });
 showNotice(notices);
+
+mountAiButton({
+  container: $('ai'),
+  label: 'Use with AI',
+  getPrompt: () => { flush(); return boxPrompt(params, location.origin + location.pathname); },
+});
 
 // ---------- Public API: window.hingedBox ----------
 // See public/llms.txt. Everything is synchronous once `ready` has resolved,

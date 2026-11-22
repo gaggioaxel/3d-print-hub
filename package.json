@@ -1,7 +1,7 @@
 {
-  "name": "hinged-box-generator",
+  "name": "3d-print-hub",
   "version": "1.0.0",
-  "description": "Parametric 3D-printable box with a print-in-place hinge, snap latch and compartment insert, in the browser.",
+  "description": "3D Print Hub: browser tools for 3D printing (hinged box generator, phone case generator). Parametric, runs locally, exports STL.",
   "scripts": {
     "test": "node test.mjs",
     "build": "node build.mjs",
@@ -10,6 +10,7 @@
   "keywords": [
     "3d-printing",
     "parametric",
+    "phone-case",
     "box",
     "hinge",
     "stl",
