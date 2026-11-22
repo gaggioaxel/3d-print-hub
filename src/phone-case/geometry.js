@@ -10,8 +10,9 @@
 // different heights. The lip underside is a 45 degree chamfer (prints without supports).
 
 import { PHONES, PHONE_IDS } from './phones.js';
+import { BACK_PATTERNS, SIDE_PATTERNS, PATTERN_MODES, buildBackPattern, buildSidePattern } from './patterns.js';
 
-export { PHONES, PHONE_IDS };
+export { PHONES, PHONE_IDS, BACK_PATTERNS, SIDE_PATTERNS, PATTERN_MODES };
 
 export const DEFAULTS = {
   model: 'iphone-12-mini',
@@ -20,30 +21,68 @@ export const DEFAULTS = {
   clearance: 0.3, // gap between phone and case on all sides
   lip: 1.2, // lip top above the glass plane
   cameraMargin: 1.0, // camera opening is the camera plateau grown by this
-  cameraRing: 0, // guard ring height above the camera plateau (0 = none)
+  protectCamera: true, // thicken the whole back so the camera ends up below the outer back face
+  cameraRecess: 0.4, // how far the highest point of the camera sits below the outer back face (protectCamera)
   buttons: 'cutout', // 'cutout' | 'cover'
   buttonMargin: 0.5, // cutout margin around each button
   bumper: 0, // extra thickness at the four corners
+  bumperAngle: 90, // angular sweep (degrees) of each corner arc that gets the extra thickness
+  bumperStyle: 'solid', // 'solid' | 'hollow' (enclosed air pocket, softer, TPU)
+  bumperShell: 1.0, // hollow bumpers: material left around the pocket
+  backPattern: 'none',
+  backPatternMode: 'through', // 'through' | 'relief'
+  backPatternDepth: 0.6, // relief depth into the outer back face
+  backPatternSize: 6, // cell size
+  backPatternWeb: 1.6, // material between cells
+  patternMargin: 2.5, // distance of the patterns from the edges and from the openings
+  sidePattern: 'none',
+  sidePatternMode: 'relief',
+  sidePatternDepth: 0.6,
+  sidePatternSize: 3,
+  sidePatternSpacing: 2.5,
 };
 
 export const LIMITS = {
   wall: [1, 3, 0.1],
-  back: [0.8, 3, 0.1],
+  back: [0.8, 4, 0.1],
   clearance: [0.1, 1, 0.05],
   lip: [0.6, 3, 0.1],
   cameraMargin: [0.3, 2, 0.1],
-  cameraRing: [0, 3, 0.1],
+  cameraRecess: [0, 1.5, 0.1],
   buttonMargin: [0.2, 1.5, 0.1],
   bumper: [0, 3, 0.1],
+  bumperAngle: [5, 90, 5],
+  bumperShell: [0.8, 2, 0.1],
+  backPatternDepth: [0.2, 1.5, 0.1],
+  backPatternSize: [3, 20, 0.5],
+  backPatternWeb: [1.2, 6, 0.1],
+  patternMargin: [1, 10, 0.5],
+  sidePatternDepth: [0.2, 1.2, 0.1],
+  sidePatternSize: [2, 12, 0.5],
+  sidePatternSpacing: [1.2, 8, 0.1],
 };
 
+export const UNITS = { bumperAngle: 'deg' };
 export const BUTTON_STYLES = ['cutout', 'cover'];
+export const BUMPER_STYLES = ['solid', 'hollow'];
+// Enum params: key -> allowed values (first = canonical). Aliases are matched in normalizeEnum.
+export const ENUMS = {
+  buttons: BUTTON_STYLES,
+  bumperStyle: BUMPER_STYLES,
+  backPattern: BACK_PATTERNS,
+  backPatternMode: PATTERN_MODES,
+  sidePattern: SIDE_PATTERNS,
+  sidePatternMode: PATTERN_MODES,
+};
+export const BOOLS = ['protectCamera'];
 
 // Fixed design constants (mm).
 export const LIP_GAP = 0.2; // the lip opening is this far outside the glass edge
 const LIP_BAND = 0.4; // minimum straight band of the lip above the chamfer
 const TOP_ROUND = 0.6; // rounding of the outer top edge
-const RING_WALL = 1.2; // camera guard ring wall
+const MIN_BACK_LEFT = 0.6; // relief never leaves less than this of the back plate
+const MIN_SIDE_LEFT = 0.6; // ... or of the side wall
+const MIN_HOLLOW_CLEAR = 0.8; // hollow bumper: smallest pocket cross-section width
 const COVER_WALL = 0.8; // flexible membrane over covered buttons
 const COVER_POCKET = 0.4; // pocket margin around a covered button
 const BUMP = 0.5; // height of the button bump on a cover
@@ -61,6 +100,26 @@ export function normalizeButtons(v) {
   const s = String(v ?? '').trim().toLowerCase();
   if (['cutout', 'cutouts', 'cut', 'open', 'holes'].includes(s)) return 'cutout';
   if (['cover', 'covers', 'covered', 'flex', 'membrane'].includes(s)) return 'cover';
+  return null;
+}
+const ENUM_ALIASES = {
+  bumperStyle: { soft: 'hollow', air: 'hollow', filled: 'solid', full: 'solid' },
+  backPattern: { off: 'none', hexagon: 'hex', hexagons: 'hex', honeycomb: 'hex', circle: 'circles', dots: 'circles', diamond: 'diamonds', square: 'squares', triangle: 'triangles', line: 'lines', stripes: 'lines', wave: 'waves' },
+  sidePattern: { off: 'none', rib: 'ribs', slot: 'slots', dot: 'dots', chevron: 'chevrons', wave: 'waves' },
+  backPatternMode: { hole: 'through', holes: 'through', cut: 'through', engrave: 'relief', engraved: 'relief' },
+  sidePatternMode: { hole: 'through', holes: 'through', cut: 'through', engrave: 'relief', engraved: 'relief' },
+};
+export function normalizeEnum(key, v) {
+  if (key === 'buttons') return normalizeButtons(v);
+  const s = String(v ?? '').trim().toLowerCase();
+  if (ENUMS[key].includes(s)) return s;
+  return ENUM_ALIASES[key]?.[s] ?? null;
+}
+export function normalizeBool(v) {
+  if (typeof v === 'boolean') return v;
+  const s = String(v ?? '').trim().toLowerCase();
+  if (['1', 'true', 'yes', 'on'].includes(s)) return true;
+  if (['0', 'false', 'no', 'off'].includes(s)) return false;
   return null;
 }
 export function normalizeModel(v) {
@@ -82,8 +141,10 @@ export function sanitize(p = {}) {
     q[k] = clamp(Number.isFinite(v) ? v : DEFAULTS[k], a, b);
   }
   q.model = normalizeModel(q.model) ?? DEFAULTS.model;
-  q.buttons = normalizeButtons(q.buttons) ?? DEFAULTS.buttons;
-  return { model: q.model, ...Object.fromEntries(Object.keys(LIMITS).map((k) => [k, q[k]])), buttons: q.buttons };
+  const out = { model: q.model, ...Object.fromEntries(Object.keys(LIMITS).map((k) => [k, q[k]])) };
+  for (const k of Object.keys(ENUMS)) out[k] = normalizeEnum(k, q[k]) ?? DEFAULTS[k];
+  for (const k of BOOLS) out[k] = normalizeBool(q[k]) ?? DEFAULTS[k];
+  return out;
 }
 
 // ---------- Derived sizes (no WASM) ----------
@@ -93,7 +154,13 @@ export function derive(params) {
   const ph = PHONES[p.model];
   const { width: W, height: H, depth: D, cornerRadius: r } = ph.body;
   const e = Math.min(ph.body.edgeRadius, D / 2 - 0.05);
-  const { clearance: c, wall, back } = p;
+  const { clearance: c, wall } = p;
+  const camera = ph.camera;
+  // Highest point of the camera above the back glass (lens glass or turret) and the effective back thickness.
+  const camTop = Math.max(camera.protrusion, camera.lensProtrusion ?? 0);
+  const backNeeded = camTop - c + p.cameraRecess;
+  const back = p.protectCamera ? Math.max(p.back, backNeeded) : p.back;
+  const backRaised = back > p.back + 1e-9;
   const inset = ph.display.inset;
   const R = e + c;
   // Top of the cavity: arc around the phone edge up to 45 degrees, then a 45 degree chamfer to the opening.
@@ -104,14 +171,12 @@ export function derive(params) {
   const lipEff = Math.max(p.lip, zChamfer - D + LIP_BAND);
   const zTop = D + lipEff;
   const plateBottom = -(c + back);
-  const camera = ph.camera;
-  const ringTop = -(camera.protrusion + p.cameraRing);
-  const ringOut = p.cameraRing > 0 ? Math.max(0, plateBottom - ringTop) : 0;
-  const zMin = plateBottom - ringOut;
+  const zMin = plateBottom;
+  const cameraRecessed = c + back - camTop; // camera top below the outer back face (negative = sticks out)
   const sideOut = c + wall; // plan offset of the outer wall relative to the phone outline
   return {
-    p, ph, W, H, D, r, e, c, wall, back, inset, R, sStart, zStart, sOpen, zChamfer, lipEff, zTop, plateBottom,
-    ringTop, ringOut, zMin, zShift: -zMin, sideOut,
+    p, ph, W, H, D, r, e, c, wall, back, backRequested: p.back, backRaised, camTop, cameraRecessed, inset, R, sStart, zStart, sOpen,
+    zChamfer, lipEff, zTop, plateBottom, zMin, zShift: -zMin, sideOut,
     outer: { width: round2(W + 2 * sideOut), height: round2(H + 2 * sideOut), thickness: round2(zTop - zMin) },
     magsafe: !!ph.magsafe,
   };
@@ -205,16 +270,76 @@ export function buildModel(wasm, params) {
     return [...arc(-e, e, a, -b, 0, 90, 10), ...arc(so - rt, zTop - rt, rt, rt, 0, 90, 5)];
   };
   let shell = hullOf(outerStations(0));
+  const bumperInfo = { style: 'solid', requestedStyle: p.bumperStyle, pocketVolume: 0, notes: [] };
+  const pockets = [];
   if (p.bumper > 0) {
-    // Thicker corners: a bigger shell limited to a disc around each corner.
-    const big = hullOf(outerStations(p.bumper));
-    const rd = r + 10;
-    const discs = [];
-    for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
-      discs.push(T(T(Manifold.cylinder(zTop - d.zMin + 4, rd, rd, SEG)).translate([sx * (W / 2 - r), sy * (H / 2 - r), d.zMin - 2])));
+    // Thicker corners: for each corner, the hull of the outline stations along a path that is fully thickened
+    // over the requested angular sweep (centred on the 45 degree diagonal) and tapers smoothly to the normal
+    // wall over `taper` mm along the outline (first on the corner arc, then on the straight side).
+    const base = outerStations(0), big = outerStations(p.bumper);
+    const rho = r + sideOut;
+    const half = (p.bumperAngle / 2) * (Math.PI / 180);
+    const taper = Math.min(9, 3 + 2 * p.bumper);
+    const vFlat = rho * half;
+    const path = []; // [v, weight]
+    const nFlat = Math.max(1, Math.ceil(p.bumperAngle / 12));
+    for (let i = 0; i <= nFlat; i++) path.push([-vFlat + (2 * vFlat * i) / nFlat, 1]);
+    for (let j = 1; j <= 7; j++) {
+      const x = j / 7, w = 1 - (3 * x * x - 2 * x * x * x);
+      path.unshift([-(vFlat + taper * x), w]);
+      path.push([vFlat + taper * x, w]);
     }
-    const pads = T(Manifold.intersection([big, T(Manifold.union(discs))]));
-    shell = T(Manifold.union(shell, pads));
+    const cx = W / 2 - r, cy = H / 2 - r;
+    const pads = [];
+    for (let q = 0; q < 4; q++) {
+      const sx = q === 0 || q === 3 ? 1 : -1, sy = q < 2 ? 1 : -1;
+      const pts = [];
+      for (const [v, w] of path) {
+        const phi = Math.PI / 4 + v / rho;
+        for (let i = 0; i < base.length; i++) {
+          const s = base[i][0] + w * (big[i][0] - base[i][0]);
+          let x, y;
+          if (phi < 0) { x = cx + r + s; y = cy + phi * rho; }
+          else if (phi > Math.PI / 2) { x = cx - (phi - Math.PI / 2) * rho; y = cy + r + s; }
+          else { x = cx + (r + s) * Math.cos(phi); y = cy + (r + s) * Math.sin(phi); }
+          pts.push([sx * x, sy * y, base[i][1]]);
+        }
+      }
+      pads.push(T(Manifold.hull(pts)));
+    }
+    shell = T(Manifold.union([shell, ...pads]));
+
+    if (p.bumperStyle === 'hollow') {
+      // Enclosed pocket: a diamond cross-section (45 degree roof, no supports) revolved around each corner centre,
+      // over the fully thickened part of the arc, leaving `bumperShell` mm to the cavity and to the outside.
+      const sh = p.bumperShell;
+      const rIn = r + c + sh, rOut = r + sideOut + p.bumper - sh;
+      const wPocket = rOut - rIn;
+      const arcLen = rho * 2 * half;
+      const minThick = 2 * sh + MIN_HOLLOW_CLEAR - wall;
+      if (wPocket < MIN_HOLLOW_CLEAR) {
+        bumperInfo.notes.push(`Hollow bumpers need wall + bumper thickness of at least ${round2(2 * sh + MIN_HOLLOW_CLEAR)} mm with a ${sh} mm shell (bumper at least ${round2(Math.max(minThick, 0.1))} mm with this wall): built solid instead.`);
+      } else if (arcLen < Math.max(2.5, wPocket)) {
+        bumperInfo.notes.push(`Corner coverage ${p.bumperAngle} deg is too small for a hollow bumper (the pocket needs about ${Math.ceil((Math.max(2.5, wPocket) / rho) * (180 / Math.PI))} deg of arc): built solid instead.`);
+      } else {
+        const hwp = wPocket / 2;
+        const zm = Math.max(D / 2, e + hwp + 0.3);
+        const rm = (rIn + rOut) / 2;
+        const prof = T(new CrossSection([[[rIn, zm], [rm, zm - hwp], [rOut, zm], [rm, zm + hwp]]], 'NonZero'));
+        const sweep = T(Manifold.revolve(prof, 96, p.bumperAngle));
+        const base0 = T(sweep.rotate([0, 0, 45 - p.bumperAngle / 2]));
+        for (let q = 0; q < 4; q++) {
+          const sx = q === 0 || q === 3 ? 1 : -1, sy = q < 2 ? 1 : -1;
+          // quadrant q: mirror the (+,+) pocket
+          let m = base0;
+          if (sx < 0) m = T(m.mirror([1, 0, 0]));
+          if (sy < 0) m = T(m.mirror([0, 1, 0]));
+          pockets.push(T(m.translate([sx * cx, sy * cy, 0])));
+        }
+        bumperInfo.style = 'hollow';
+        bumperInfo.geom = { rIn, rOut, zm, hwp, shell: sh, arcDeg: p.bumperAngle };
+      }
+    }
   }
 
   // ----- profile helpers -----
@@ -238,13 +363,10 @@ export function buildModel(wasm, params) {
   // Lip opening: straight through, built from the same outline points as the chamfer end (no slivers).
   cuts.push(hullOf([[d.sOpen, d.zChamfer - 0.5], [d.sOpen, zTop + 2]]));
 
-  // Rear camera opening (+ optional guard ring).
+  // Rear camera opening (the thicker back, see derive(), keeps the camera below the outer back face).
   const cam = ph.camera;
   const camX = cam.x0 + cam.w / 2 - W / 2, camY = H / 2 - (cam.y0 + cam.h / 2);
   const m = p.cameraMargin;
-  if (d.ringOut > 0) {
-    adds.push(prismZ(camX, camY, cam.w + 2 * m + 2 * RING_WALL, cam.h + 2 * m + 2 * RING_WALL, cam.cornerRadius + m + RING_WALL, d.ringTop, d.plateBottom + 0.5));
-  }
   cuts.push(prismZ(camX, camY, cam.w + 2 * m, cam.h + 2 * m, cam.cornerRadius + m, d.zMin - 2, -c + 0.15));
 
   // Side buttons.
@@ -290,11 +412,111 @@ export function buildModel(wasm, params) {
     }
   }
 
+  // ----- patterns -----
+  const patInfo = { back: null, sides: null, warnings: [], savedMm3: 0 };
+  // Back: one 2D pattern inside the flat back (offset patternMargin from where the edge rounding starts),
+  // outside the camera opening grown by the margin, extruded once.
+  if (p.backPattern !== 'none') {
+    const pm = p.patternMargin;
+    const hw = W / 2 - e - pm, hh = H / 2 - e - pm, rad = Math.max(r - e - pm, 1);
+    const keeps = [{ cx: camX, cy: camY, hw: (cam.w + 2 * m) / 2 + pm, hh: (cam.h + 2 * m) / 2 + pm, rad: cam.cornerRadius + m + pm }];
+    const res = buildBackPattern(wasm, T, { kind: p.backPattern, size: p.backPatternSize, web: p.backPatternWeb, hw, hh, rad, keeps });
+    const through = p.backPatternMode === 'through';
+    let depth = d.back;
+    if (!through) {
+      depth = Math.min(p.backPatternDepth, d.back - MIN_BACK_LEFT);
+      if (depth < p.backPatternDepth - 1e-9) patInfo.warnings.push(`Back relief depth reduced from ${p.backPatternDepth} to ${round2(depth)} mm so that ${MIN_BACK_LEFT} mm of the back remains (back ${round2(d.back)} mm).`);
+    }
+    if (!through && res.size > 10) patInfo.warnings.push(`Engraved back cells wider than 10 mm (${res.size} mm) have a bridged ceiling when printed back-down: prefer cells of 10 mm or less in relief mode.`);
+    if (res.capped) patInfo.warnings.push(`Back pattern has too many cells: cell size increased from ${p.backPatternSize} to ${res.size} mm (cap ${900} cells).`);
+    if (!res.cs) patInfo.warnings.push(`Back pattern ${p.backPattern} has no room at this size (cells that do not fit are dropped): use a smaller cell size or margin.`);
+    else {
+      const top = through ? -c + 0.3 : d.plateBottom + depth;
+      cuts.push(T(T(res.cs.extrude(top - (d.zMin - 1))).translate([0, 0, d.zMin - 1])));
+      patInfo.savedMm3 += res.area * (through ? d.back : depth);
+    }
+    patInfo.back = { pattern: p.backPattern, mode: p.backPatternMode, cells: res.count, cellSize: res.size, web: p.backPatternWeb, depth: through ? null : round2(depth), areaMm2: round2(res.area) };
+  }
+  // Sides: a 2D pattern in (u along the side, z) per straight side face, between the back rim and the lip,
+  // away from the cut-outs and the corners (and bumper tapers); one extrusion per face.
+  if (p.sidePattern !== 'none') {
+    const through = p.sidePatternMode === 'through';
+    const pm = p.patternMargin;
+    const bumpReach = p.bumper > 0 ? Math.min(9, 3 + 2 * p.bumper) : 0;
+    const z0 = through ? e + 0.4 : e + 0.8, z1 = through ? D - e - 0.3 : zTop - TOP_ROUND - 0.8;
+    let depth = wall;
+    if (!through) {
+      depth = Math.min(p.sidePatternDepth, wall - MIN_SIDE_LEFT);
+      if (depth < p.sidePatternDepth - 1e-9) patInfo.warnings.push(`Side relief depth reduced from ${p.sidePatternDepth} to ${round2(depth)} mm so that ${MIN_SIDE_LEFT} mm of the wall remains (wall ${wall} mm).`);
+    }
+    const faces = [];
+    const reach = (half, rr) => half - rr - pm - bumpReach;
+    const grow = (lo, hi, g) => [lo - g, hi + g];
+    const side = { cells: 0, areaMm2: 0, faces: {}, band: [round2(z0), round2(z1)] };
+    for (const f of ['left', 'right', 'top', 'bottom']) {
+      const horizontal = f === 'top' || f === 'bottom'; // top/bottom faces run along X
+      const half = horizontal ? W / 2 : H / 2;
+      const ur = reach(half, r);
+      const keeps = [];
+      if (f === 'left' || f === 'right') {
+        for (const b of ph.buttons.filter((bb) => bb.side === f)) {
+          const g = Math.max(p.buttons === 'cover' && b.name !== 'ring-silent' ? COVER_POCKET + 0.3 : p.buttonMargin, 0) + pm;
+          const [ua, ub] = grow(H / 2 - b.y1, H / 2 - b.y0, g);
+          const [za, zb] = grow(b.zCenter - b.zSize / 2, b.zCenter + b.zSize / 2, g);
+          keeps.push({ u0: ua, u1: ub, z0: za, z1: zb });
+        }
+      } else if (f === 'bottom') {
+        for (const b of ph.bottom) {
+          if (b.name === 'lightning') {
+            const g = PORT_MARGIN + pm;
+            const [ua, ub] = grow(b.xCenter - W / 2 - b.width / 2, b.xCenter - W / 2 + b.width / 2, g);
+            const [za, zb] = grow(b.zCenter - b.height / 2, b.zCenter + b.height / 2, g);
+            keeps.push({ u0: ua, u1: ub, z0: za, z1: zb });
+          } else {
+            const [ua, ub] = grow(b.x0 - W / 2 - GRILLE_X, b.x1 - W / 2 + GRILLE_X, pm);
+            const [za, zb] = grow(b.zCenter - b.height / 2 - GRILLE_Z, b.zCenter + b.height / 2 + GRILLE_Z, pm);
+            keeps.push({ u0: ua, u1: ub, z0: za, z1: zb });
+          }
+        }
+      }
+      const res = buildSidePattern(wasm, T, { kind: p.sidePattern, mode: p.sidePatternMode, size: p.sidePatternSize, spacing: p.sidePatternSpacing, u0: -ur, u1: ur, z0, z1, keeps });
+      side.faces[f] = res.count;
+      if (res.note && !patInfo.warnings.includes(`Side pattern: ${res.note}.`)) patInfo.warnings.push(`Side pattern: ${res.note}.`);
+      if (!res.cs) continue;
+      side.cells += res.count;
+      side.areaMm2 += res.area;
+      patInfo.savedMm3 += res.area * depth;
+      // (u, z) profile -> prism through the wall
+      const outerS = sideOut + 2, innerS = through ? c - 0.5 : sideOut - depth;
+      const len = outerS - innerS;
+      let solid;
+      if (!horizontal) {
+        const sgn = f === 'left' ? -1 : 1;
+        const [xa, xb] = sgn < 0 ? [-W / 2 - outerS, -W / 2 - innerS] : [W / 2 + innerS, W / 2 + outerS];
+        solid = T(T(T(res.cs.extrude(xb - xa)).transform(YZ_TO_X)).translate([xa, 0, 0]));
+      } else {
+        const [ya, yb] = f === 'top' ? [H / 2 + innerS, H / 2 + outerS] : [-H / 2 - outerS, -H / 2 - innerS];
+        solid = T(T(T(res.cs.extrude(yb - ya)).transform(XZ_TO_NEGY)).translate([0, yb, 0]));
+      }
+      void len;
+      cuts.push(solid);
+    }
+    side.areaMm2 = round2(side.areaMm2);
+    if (!side.cells) patInfo.warnings.push(through && z1 - z0 < 3 ? `Side pattern: the straight part of the cavity wall is only ${round2(z1 - z0)} mm tall on this phone, too little for through-holes: use mode relief.` : `Side pattern ${p.sidePattern} has no room at this size (cells that do not fit are dropped, openings are kept clear): use smaller elements or margin.`);
+    patInfo.sides = { pattern: p.sidePattern, mode: p.sidePatternMode, elements: side.cells, faces: side.faces, elementSize: p.sidePatternSize, spacing: p.sidePatternSpacing, depth: through ? null : round2(depth), band: side.band, areaMm2: side.areaMm2 };
+  }
+  patInfo.savedMm3 = Math.round(patInfo.savedMm3);
+
   // ----- assemble -----
   const body = T(Manifold.difference(shell, cavity));
-  // Ring and button bumps are added first: the opening cuts then trim whatever they cross.
+  // Button bumps are added first: the opening cuts then trim whatever they cross.
   const withAdds = adds.length ? T(Manifold.union([body, ...adds])) : body;
-  const result = T(Manifold.difference(withAdds, T(Manifold.union(cuts))));
+  let result = T(Manifold.difference(withAdds, T(Manifold.union(cuts))));
+  if (pockets.length) {
+    // Hollow bumpers: the pockets lie fully inside the material, so they stay closed voids.
+    bumperInfo.pocketVolume = pockets.reduce((a, pk) => a + pk.volume(), 0);
+    result = T(Manifold.difference(result, T(Manifold.union(pockets))));
+  }
   const shifted = result.translate([0, 0, d.zShift]);
 
   // Phone ghost: body + camera plateau + buttons.
@@ -310,7 +532,7 @@ export function buildModel(wasm, params) {
 
   trash.delete(shifted);
   for (const o of trash) o.delete();
-  return { case: shifted, phone: ghost, phoneBody: bodyOut, params: p, dims: { ...d, covers } };
+  return { case: shifted, phone: ghost, phoneBody: bodyOut, params: p, dims: { ...d, covers, patterns: patInfo, bumper: bumperInfo } };
 }
 
 // Binary STL from manifold meshes (getMesh()).

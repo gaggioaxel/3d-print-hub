@@ -8,7 +8,7 @@ function hubPrompt() {
     '',
     'TOOLS',
     `- Hinged Box: ${BOX_URL} - parametric box with a print-in-place or snap-on hinge, snap latch and a compartment insert.`,
-    `- Phone Case: ${PHONE_CASE_URL} - custom-fit protective phone case (TPU recommended). Models: ${phoneModelLines().join(', ')}. Params: model, wall, back, clearance, lip, buttons=cutout|cover, cameraMargin, cameraRing, buttonMargin, bumper. Example: ${PHONE_CASE_URL}?model=iphone-xr&wall=1.6&back=1.4&lip=1.2&buttons=cover (the tool page has its own "Use with AI" button with all limits).`,
+    `- Phone Case: ${PHONE_CASE_URL} - custom-fit protective phone case (TPU recommended). Models: ${phoneModelLines().join(', ')}. Params: model, wall, back, clearance, lip, buttons=cutout|cover, cameraMargin, protectCamera, cameraRecess, buttonMargin, bumper, bumperAngle, bumperStyle=solid|hollow, bumperShell, backPattern (+ mode, depth, size, web), patternMargin, sidePattern (+ mode, depth, size, spacing). Example: ${PHONE_CASE_URL}?model=iphone-xr&wall=1.6&back=1.4&lip=1.2&buttons=cover (the tool page has its own "Use with AI" button with all limits).`,
     '',
     'WHAT TO DO',
     '- Pick the tool that fits my request and answer with one clickable link: the tool URL plus query parameters. I open it, check the 3D preview and press Download.',

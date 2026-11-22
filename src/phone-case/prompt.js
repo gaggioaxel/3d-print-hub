@@ -1,6 +1,6 @@
 // "Use with AI" prompt for the phone case page. Pure functions (no DOM, no WASM): built from the
 // live schema, limits, models and share-link code, so it never drifts from the app.
-import { DEFAULTS, LIMITS, PHONES, PHONE_IDS, BUTTON_STYLES } from './geometry.js';
+import { DEFAULTS, PHONES, PHONE_IDS, BUTTON_STYLES, ENUMS, BOOLS } from './geometry.js';
 import { buildShareUrl, buildSchema, NUMERIC_KEYS } from './info.js';
 
 export const SITE = 'https://gaggioaxel.github.io/3d-print-hub/';
@@ -14,15 +14,17 @@ export function phoneParamLines() {
   const lines = [`- model: ${PHONE_IDS.join(' | ')}, default ${DEFAULTS.model}`];
   for (const k of NUMERIC_KEYS) {
     const n = s.numeric[k];
-    lines.push(`- ${k}: ${n.description}, mm, ${n.min}..${n.max}, default ${n.default}`);
+    lines.push(`- ${k}: ${n.description}, ${n.unit === 'deg' ? 'degrees' : 'mm'}, ${n.min}..${n.max}, default ${n.default}`);
   }
+  for (const k of BOOLS) lines.push(`- ${k}: ${s.boolean[k].description}; 1 or 0, default ${DEFAULTS[k] ? 1 : 0}`);
   lines.push(`- buttons: ${BUTTON_STYLES.join(' | ')}, default ${DEFAULTS.buttons} (cutout = open slots; cover = thin flexible wall with a bump over volume and side buttons, meant for TPU; the silent switch is always cut out)`);
+  for (const k of Object.keys(ENUMS).filter((x) => x !== 'buttons')) lines.push(`- ${k}: ${ENUMS[k].join(' | ')}, default ${DEFAULTS[k]} (${s.enum[k].description})`);
   return lines;
 }
 
 export function phoneSummary(p) {
   const ph = PHONES[p.model];
-  return `${ph.name}, wall ${p.wall}, back ${p.back}, clearance ${p.clearance}, lip ${p.lip}, buttons ${p.buttons}${p.cameraRing ? ', camera ring ' + p.cameraRing : ''}${p.bumper ? ', corner bumpers ' + p.bumper : ''} (mm)`;
+  return `${ph.name}, wall ${p.wall}, back ${p.back}, clearance ${p.clearance}, lip ${p.lip}, buttons ${p.buttons}${p.protectCamera ? `, camera protected (recess ${p.cameraRecess})` : ', camera not protected'}${p.bumper ? `, corner bumpers ${p.bumper} over ${p.bumperAngle} deg (${p.bumperStyle})` : ''}${p.backPattern !== 'none' ? `, back pattern ${p.backPattern} (${p.backPatternMode})` : ''}${p.sidePattern !== 'none' ? `, side pattern ${p.sidePattern} (${p.sidePatternMode})` : ''} (mm)`;
 }
 
 export function phoneCasePrompt(p, baseUrl = PHONE_CASE_URL) {
@@ -41,6 +43,7 @@ export function phoneCasePrompt(p, baseUrl = PHONE_CASE_URL) {
     'Examples:',
     ex('model=iphone-12-mini&wall=1.6&back=1.4&lip=1.2&buttons=cover'),
     ex('model=iphone-xr&wall=2&bumper=1.5&buttons=cutout'),
+    ex('model=iphone-12-mini&bumper=2.5&bumperAngle=40&bumperStyle=hollow&backPattern=hex&backPatternMode=through&backPatternSize=6&sidePattern=chevrons&sidePatternMode=relief'),
     ex('model=iphone-12-mini&back=1.8&cameraMargin=1.5&clearance=0.4'),
     '',
     'MY CURRENT DESIGN',
@@ -49,12 +52,13 @@ export function phoneCasePrompt(p, baseUrl = PHONE_CASE_URL) {
     '',
     'MATERIAL AND PRINTING',
     '- Use TPU 95A: the lip has to flex over the phone. Rigid PLA/PETG cases are hard to fit: raise the clearance to 0.4+ and expect a tight fit that can break the lip.',
+    '- Patterns: back through-holes and engraved relief print back-down without supports; side patterns use shapes that print without supports. Hollow bumpers have a closed air pocket with a 45 degree roof (no supports). Side through-holes only fit where the cavity wall is straight (mostly the 12 mini): use relief on the XR.',
     '- The STL is ready to print: back on the bed, opening up, no supports. MagSafe phones (iPhone 12 mini): keep the back at 2.1 mm or less (the page warns above that).',
     '',
     'IF YOU CAN CONTROL A BROWSER',
     `Open the link, then run in the page: await phoneCase.ready; phoneCase.setParams({model:'iphone-xr', wall:2}) (returns info); phoneCase.getInfo() (sizes, weights, warnings); phoneCase.getSTL('case',{format:'base64'}) returns an STL; phoneCase.download() saves it.`,
     '',
     'BEFORE PROPOSING A LINK, ASK ME',
-    '- Which phone model? Will I print it in TPU or in a rigid filament (PLA/PETG)? Do I want the side buttons open (cutout) or covered (cover, TPU only)? Do I want corner bumpers or a camera guard ring?',
+    '- Which phone model? Will I print it in TPU or in a rigid filament (PLA/PETG)? Do I want the side buttons open (cutout) or covered (cover, TPU only)? Do I want the camera protected (thicker back, camera below the back face; on the 12 mini that may weaken MagSafe), corner bumpers (solid or hollow, TPU) and how far around the corner, and a back and/or side pattern (through holes or engraved)?',
   ].join('\n');
 }

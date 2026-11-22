@@ -1,6 +1,6 @@
 // "Use with AI" prompt for the box page. Pure functions (no DOM, no WASM): built from the
 // live params and the same limits/defaults/share-link code as the app, so it never drifts.
-import { DEFAULTS, LIMITS, HINGES, cellsOf } from './geometry.js';
+import { DEFAULTS, LIMITS, HINGES, LATCH_STYLES, cellsOf } from './geometry.js';
 import { buildShareUrl, buildSchema, BOOLEAN_KEYS } from './info.js';
 
 export const SITE = 'https://gaggioaxel.github.io/3d-print-hub/';
@@ -16,6 +16,7 @@ export function boxParamLines() {
   }
   for (const k of BOOLEAN_KEYS) lines.push(`- ${k}: ${s.boolean[k].description}, 1/0, default ${DEFAULTS[k] ? 1 : 0}`);
   lines.push(`- hinge: ${HINGES.join(' | ')}, default ${DEFAULTS.hinge} (snap = clip hinge, lid and base printed apart then pushed together)`);
+  lines.push(`- latchStyle: ${LATCH_STYLES.join(' | ')}, default ${DEFAULTS.latchStyle} (used when latch=1; guarded = guide rails on the base and a slit tongue on the lid flap; alias: tongue)`);
   return lines;
 }
 
@@ -39,7 +40,7 @@ export function boxPrompt(p, baseUrl = BOX_URL) {
     'Examples:',
     ex('width=70&depth=45&height=20&insert=0'),
     ex('width=200&depth=100&height=50&cols=4&handle=none'),
-    ex('width=120&depth=80&height=40&hinge=snap&rows=3,2,1'),
+    ex('width=120&depth=80&height=40&hinge=snap&latchStyle=guarded&rows=3,2,1'),
     '',
     'MY CURRENT DESIGN',
     `- ${cur}`,

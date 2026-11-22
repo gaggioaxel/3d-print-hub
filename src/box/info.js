@@ -1,7 +1,7 @@
 // Environment-independent helpers shared by the browser app (main.js) and the
 // Node CLI (cli.mjs): model info as plain JSON, parameter schema, STL export
 // of a built model, and URL/config encoding. No DOM, no WASM loading here.
-import { DEFAULTS, LIMITS, HINGES, sanitize, normalizeHinge, cellsOf, printLid, toSTL } from './geometry.js';
+import { DEFAULTS, LIMITS, HINGES, LATCH_STYLES, sanitize, normalizeHinge, normalizeLatchStyle, cellsOf, printLid, toSTL } from './geometry.js';
 
 export const PLA_DENSITY = 1.24; // g/cm³
 const EPS = 1e-6;
@@ -9,7 +9,7 @@ const r2 = (v) => Math.round(v * 100) / 100;
 const r4 = (v) => Math.round(v * 1e4) / 1e4;
 const grams = (cm3) => Math.round(cm3 * PLA_DENSITY * 10) / 10;
 
-export { HINGES };
+export { HINGES, LATCH_STYLES };
 export const BOOLEAN_KEYS = ['wave', 'latch', 'insert'];
 export const NUMERIC_KEYS = Object.keys(LIMITS);
 // Keys accepted by setParams (legacy divider formats are converted by sanitize).
@@ -26,6 +26,7 @@ const DESCRIPTIONS = {
   waveAmp: 'Depth of the wave texture (used when wave is true)',
   wavePeriod: 'Pitch of the wave texture (used when wave is true)',
   latch: 'Snap latch on the front',
+  latchStyle: "Latch style (used when latch is true): 'flap' (simple flexible flap with a hook) or 'guarded' (guide rails on the base form a channel; the lid flap runs inside it and a slit tongue with the hook snaps under a catch)",
   hinge: "Hinge type: 'print-in-place' (4 knuckle joints printed assembled, lid opened 180° in the STL) or 'snap' (4 C-clips on the base and pins on the lid; base and lid are printed separately, lid upside down, then pushed together)",
   clearance: 'Hinge and latch clearance (increase if the hinge prints fused)',
   insert: 'Generate the separate insert with compartments',
@@ -42,6 +43,7 @@ export function buildSchema() {
   const boolean = {};
   for (const key of BOOLEAN_KEYS) boolean[key] = { type: 'boolean', default: DEFAULTS[key], description: DESCRIPTIONS[key] };
   const enums = {
+    latchStyle: { type: 'enum', values: LATCH_STYLES, default: DEFAULTS.latchStyle, description: DESCRIPTIONS.latchStyle, urlAliases: ['simple (flap)', 'tongue (guarded)'] },
     hinge: { type: 'enum', values: HINGES, default: DEFAULTS.hinge, description: DESCRIPTIONS.hinge, urlAliases: ['pip (print-in-place)', 'clip (snap)'] },
   };
   return {
@@ -121,7 +123,13 @@ export function buildInfo(model, warnings = []) {
     dividers: [],
     hinge: hingeInfo(d),
     printing: printInstructions(d),
-    latch: p.latch ? { width: r2(d.fw) } : null,
+    latch: p.latch
+      ? {
+          style: p.latchStyle,
+          width: r2(d.fw),
+          ...(d.guard ? { tongueWidth: r2(d.guard.tw), slitWidth: r2(d.guard.sw), railWidth: r2(d.guard.rw), railProtrusion: r2(d.guard.prot), tongueLength: r2(d.guard.tongueLen) } : {}),
+        }
+      : null,
     parts: {
       box: { volumeCm3: r2(vBox), grams: grams(vBox), baseVolumeCm3: r2(vBase), lidVolumeCm3: r2(vLid) },
       insert: model.insert ? { volumeCm3: r2(vIns), grams: grams(vIns) } : null,
@@ -254,6 +262,7 @@ export function mergeParams(current, partial = {}, replace = false) {
     if (k in inc && !(Number(inc[k]) === params[k])) clamped.push(`${k}: ${JSON.stringify(inc[k])} -> ${params[k]} (allowed ${LIMITS[k][0]}..${LIMITS[k][1]})`);
   }
   if ('hinge' in inc && normalizeHinge(inc.hinge) == null) clamped.push(`hinge: ${JSON.stringify(inc.hinge)} -> ${params.hinge} (allowed ${HINGES.join(', ')})`);
+  if ('latchStyle' in inc && normalizeLatchStyle(inc.latchStyle) == null) clamped.push(`latchStyle: ${JSON.stringify(inc.latchStyle)} -> ${params.latchStyle} (allowed ${LATCH_STYLES.join(', ')})`);
   return { params, ignored, clamped };
 }
 
@@ -313,6 +322,9 @@ export function parseUrl(search = '', hash = '') {
       } else if (k === 'hinge') {
         const hv = normalizeHinge(v);
         if (hv) params.hinge = hv; else ignored.push(`hinge=${v} is not valid (use print-in-place or snap)`);
+      } else if (k === 'latchStyle' || k === 'latch_style') {
+        const lv = normalizeLatchStyle(v);
+        if (lv) params.latchStyle = lv; else ignored.push(`latchStyle=${v} is not valid (use flap or guarded)`);
       } else if (k === 'rows' || k === 'cols') {
         const counts = parseCounts(v);
         if (!counts) ignored.push(`${k}=${v} is not a list of numbers like 3,2,1`);
@@ -451,6 +463,7 @@ export function buildShareUrl(p, base) {
     q.push(`${k}=${typeof p[k] === 'boolean' ? (p[k] ? 1 : 0) : p[k]}`);
   }
   if (p.hinge !== DEFAULTS.hinge) q.push(`hinge=${p.hinge}`);
+  if (p.latchStyle !== DEFAULTS.latchStyle) q.push(`latchStyle=${p.latchStyle}`);
   const dflt = sanitize({ ...p, walls: undefined }).walls;
   if (!sameWalls(dflt, p.walls, false)) {
     const l = layoutOf(p);
@@ -466,6 +479,7 @@ export function diffFromDefaults(p) {
   const out = {};
   for (const k of [...NUMERIC_KEYS, ...BOOLEAN_KEYS]) if (p[k] !== DEFAULTS[k]) out[k] = p[k];
   if (p.hinge !== DEFAULTS.hinge) out.hinge = p.hinge;
+  if (p.latchStyle !== DEFAULTS.latchStyle) out.latchStyle = p.latchStyle;
   out.walls = p.walls;
   return out;
 }

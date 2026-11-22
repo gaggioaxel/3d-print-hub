@@ -19,6 +19,9 @@ export const DEFAULTS = {
   wavePeriod: 6,
   clearance: 0.35,
   latch: true,
+  // 'flap': simple flexible flap with a hook; 'guarded': flap with guide rails
+  // on the base and a slit tongue carrying the hook (only used when latch is on).
+  latchStyle: 'flap',
   hinge: 'print-in-place',
   // Insert: a separate tray that sits inside the (empty) box and carries the
   // compartments.
@@ -93,6 +96,15 @@ export function normalizeHinge(v) {
   return null;
 }
 
+export const LATCH_STYLES = ['flap', 'guarded'];
+// Accepts a few spellings; returns null when not recognised.
+export function normalizeLatchStyle(v) {
+  const s = String(v ?? '').trim().toLowerCase().replace(/[\s_]+/g, '-');
+  if (['flap', 'simple', 'simple-flap', 'plain'].includes(s)) return 'flap';
+  if (['guarded', 'tongue', 'guarded-tongue', 'guard', 'rails'].includes(s)) return 'guarded';
+  return null;
+}
+
 const SEG = 64;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
@@ -106,6 +118,7 @@ export function sanitize(p) {
   q.latch = !!q.latch;
   q.insert = !!q.insert;
   q.hinge = normalizeHinge(q.hinge) ?? DEFAULTS.hinge;
+  q.latchStyle = normalizeLatchStyle(q.latchStyle) ?? DEFAULTS.latchStyle;
   const fr = (arr) =>
     (Array.isArray(arr) ? arr : [])
       .map(Number)
@@ -329,12 +342,38 @@ export function derive(p) {
   const Df = ya + D / 2;
   const relief = clamp((Hb - za) ** 2 / (2 * Df) - c + 0.3, 0, wallIn - 0.8);
 
+  // Guarded tongue latch: two guide rails on the base form a channel; the lid
+  // flap runs down inside it and a slit tongue in its lower part carries the
+  // hook. Same catch / hook / relief rules as the simple flap.
+  const guarded = p.latch && p.latchStyle === 'guarded';
+  let g = null;
+  if (guarded) {
+    const rw = clamp(W * 0.03, 2, 3); // rail width
+    // Rails and flap must stay on the straight part of the front (the outline
+    // may recede at most ~1 mm under the outermost rail edge).
+    const half = Math.max(0, W / 2 - R) + Math.sqrt(2 * R * 1.0);
+    const gfw = Math.max(10, Math.min(clamp(W * 0.22, 14, 26), 2 * (half - c - rw)));
+    const sw = 1.0; // slit width
+    const tw = Math.round(gfw * 0.56 * 2) / 2; // tongue width
+    const prot = bd + c + ft; // rail protrusion = flap outer face
+    const zb = zc - 4; // flap / tongue bottom
+    g = {
+      fw: gfw, rw, sw, tw, prot, zb,
+      railX0: gfw / 2 + c, railX1: gfw / 2 + c + rw,
+      zr0: Math.max(zb - 0.5, fb + 0.1), // rail bottom (45° chamfer up to the outer face)
+      zt: Hb + 0.3, // slit top = tongue root
+      rr: Math.min(2, ft + bd + c - 0.1), // flap top outer fillet
+      tongueLen: Hb + 0.3 - (zc - c),
+    };
+  }
+
   return {
     W, D, H, t, c, amp, R, Hb, wallIn, Wi, Di, Ri,
     hinge: p.hinge, za, Rk, ya, armGap, rp, gx, L, slot, clip,
     joints, jointsWanted, jx, jointL, segA, segB, segScale: k,
     lipH, lipT, lipStop, fl, fb, divT, ins,
-    fw, bd, ft, zc, bumpTop, relief, Df,
+    fw: g ? g.fw : fw, bd, ft, zc, bumpTop, relief, Df,
+    latchStyle: p.latchStyle, guard: g,
   };
 }
 
@@ -492,7 +531,25 @@ export function buildModel(wasm, params) {
   }
 
   // Latch, base side: flat pad + catch with a ramp on top.
-  if (p.latch) {
+  const G = d.guard;
+  if (G) {
+    // Guarded tongue latch, base side: flat pad over the whole latch zone, two
+    // rails (45° chamfered bottoms) forming the channel, catch on the floor.
+    const Ny = -D / 2;
+    const py = Ny + wallIn - t * 0.5;
+    const xo = G.railX1 + 0.5;
+    baseAdd.push(prismX([[Ny, d.fb], [py, d.fb], [py, Hb], [Ny + 1, Hb], [Ny, Hb - 1]], -xo, xo));
+    const rail = [[Ny + 1, G.zr0], [Ny, G.zr0], [Ny - G.prot, G.zr0 + G.prot], [Ny - G.prot, Hb], [Ny + 1, Hb]];
+    baseAdd.push(prismX(rail, G.railX0, G.railX1));
+    baseAdd.push(prismX(rail, -G.railX1, -G.railX0));
+    const cx = G.tw / 2 + 0.8;
+    baseAdd.push(prismX([
+      [Ny + 0.5, d.zc],
+      [Ny + 0.5, d.bumpTop],
+      [Ny - d.bd, d.zc + 0.6],
+      [Ny - d.bd, d.zc],
+    ], -cx, cx));
+  } else if (p.latch) {
     const Ny = -D / 2;
     // Pad with a chamfered top edge: when opening, the hook slides over it.
     const py = Ny + wallIn - t * 0.5;
@@ -515,13 +572,14 @@ export function buildModel(wasm, params) {
   let base = T(union(baseAdd).subtract(cavity));
   if (p.latch && d.relief > 0.05) {
     const Ny = -D / 2, r = d.relief;
+    const rx = G ? G.fw / 2 + c - 0.05 : d.fw / 2 + 0.8; // guarded: the whole channel, not the rails
     base = T(base.subtract(prismX([
       [Ny - 2, d.bumpTop],
       [Ny, d.bumpTop],
       [Ny + r, Hb - 0.6],
       [Ny + r + 0.6, Hb + 0.1],
       [Ny - 2, Hb + 0.1],
-    ], -d.fw / 2 - 0.8, d.fw / 2 + 0.8)));
+    ], -rx, rx)));
   }
 
   // ---------- Lid ----------
@@ -593,7 +651,40 @@ export function buildModel(wasm, params) {
   }
 
   // Latch, lid side: flexible flap with hook and finger tab.
-  if (p.latch) {
+  if (G) {
+    // Guarded tongue latch, lid side: flap with a rounded top running down the
+    // channel, two slits freeing a central tongue with the hook and finger tab.
+    const Ny = -D / 2;
+    const yi = Ny - d.bd - c, yo = yi - d.ft, zb = G.zb;
+    const x0 = -G.fw / 2, x1 = G.fw / 2, rr = G.rr;
+    const prof = [[yo, zb], [yo, H - rr]];
+    for (let i = 1; i <= 8; i++) {
+      const a = (i / 8) * (Math.PI / 2);
+      prof.push([yo + rr - rr * Math.cos(a), H - rr + rr * Math.sin(a)]);
+    }
+    prof.push([Ny + 1.5, H], [Ny + 1.5, Hb], [yi, Hb], [yi, zb]);
+    let flap = prismX(prof, x0, x1);
+    // Slits: from below the flap up to the tongue root; they only cut the flap
+    // outside the lid wall (y < Ny).
+    for (const s of [-1, 1]) {
+      const a = s * G.tw / 2, b = s * (G.tw / 2 + G.sw);
+      flap = T(flap.subtract(box(Math.min(a, b), Math.max(a, b), yo - 3, Ny, zb - 1, G.zt)));
+    }
+    lidAdd.push(flap);
+    const t0 = -G.tw / 2, t1 = G.tw / 2;
+    lidAdd.push(prismX([
+      [yo + 0.1, zb],
+      [yo + 0.1, zb + 3.2],
+      [yo - 2.5, zb + 0.6],
+      [yo - 2.5, zb],
+    ], t0, t1));
+    lidAdd.push(prismX([
+      [yi - 0.3, d.zc - c],
+      [yi - 0.3, d.zc - c - 0.6 - (d.bd + 0.3) * 2.0],
+      [Ny - c, d.zc - c - 0.6],
+      [Ny - c, d.zc - c],
+    ], t0, t1));
+  } else if (p.latch) {
     const Ny = -D / 2;
     const yi = Ny - d.bd - c, yo = yi - d.ft, zb = d.zc - 4;
     const x0 = -d.fw / 2, x1 = d.fw / 2;

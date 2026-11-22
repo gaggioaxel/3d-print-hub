@@ -1,12 +1,13 @@
 // Environment-independent helpers shared by the browser app (main.js), the prompt and the Node CLI:
 // model info as plain JSON, parameter schema, STL export of a built model, and URL/config encoding.
 // No DOM, no WASM loading here.
-import { DEFAULTS, LIMITS, PHONES, PHONE_IDS, BUTTON_STYLES, DENSITY, sanitize, normalizeModel, normalizeButtons, derive, coverGeometry, mergeRanges, toSTL } from './geometry.js';
+import { DEFAULTS, LIMITS, UNITS, ENUMS, BOOLS, PHONES, PHONE_IDS, BUTTON_STYLES, DENSITY, sanitize, normalizeModel, normalizeEnum, normalizeBool, derive, coverGeometry, mergeRanges, toSTL } from './geometry.js';
 
 export const NUMERIC_KEYS = Object.keys(LIMITS);
-export const KNOWN_KEYS = ['model', ...NUMERIC_KEYS, 'buttons'];
-export { PHONES, PHONE_IDS, BUTTON_STYLES };
-const ALIASES = { lipHeight: 'lip', button: 'buttons', phone: 'model' };
+export const ENUM_KEYS = Object.keys(ENUMS);
+export const KNOWN_KEYS = ['model', ...NUMERIC_KEYS, ...ENUM_KEYS, ...BOOLS];
+export { PHONES, PHONE_IDS, BUTTON_STYLES, ENUMS };
+const ALIASES = { lipHeight: 'lip', button: 'buttons', phone: 'model', bumperThickness: 'bumper', camera: 'protectCamera' };
 
 const r2 = (v) => Math.round(v * 100) / 100;
 const grams = (cm3, rho) => Math.round(cm3 * rho * 10) / 10;
@@ -14,20 +15,35 @@ const grams = (cm3, rho) => Math.round(cm3 * rho * 10) / 10;
 export const DESCRIPTIONS = {
   model: 'Phone model id',
   wall: 'Side wall thickness',
-  back: 'Back plate thickness (MagSafe phones: Apple allows at most 2.1)',
+  back: 'Back plate thickness (with protectCamera on the effective thickness is raised to keep the camera recessed; MagSafe phones: Apple allows at most 2.1)',
   clearance: 'Gap between the phone and the case on every side (TPU: 0.2-0.3, rigid plastic: 0.4+)',
   lip: 'Height of the lip top above the glass (the lip never covers the glass; raised automatically when too low for the chamfer)',
   cameraMargin: 'Margin of the camera opening around the camera plateau',
-  cameraRing: 'Camera guard ring height above the camera plateau (0 = none; only visible once it passes the case back, then the back needs supports)',
+  protectCamera: 'Thicken the whole back plate (flat, no supports) so the highest point of the camera sits below the outer back face by cameraRecess; the back is then at least cameraTop - clearance + cameraRecess',
+  cameraRecess: 'How far the highest point of the camera (lens glass or turret) sits below the outer back face when protectCamera is on',
   buttons: "Side buttons: 'cutout' (open slots) or 'cover' (thin flexible wall with a bump over volume and side buttons, for TPU; the silent switch is always cut out)",
   buttonMargin: 'Margin of the cutouts around each button',
-  bumper: 'Extra wall thickness at the four corners (shock absorbing bumpers)',
+  bumper: 'Corner bumpers: extra wall thickness at the four corners (0 = none)',
+  bumperAngle: 'Corner coverage: angular sweep (degrees) of each corner arc that gets the bumper thickness, centred on the 45 degree diagonal (90 = whole arc, 5 = small pad at the tip); the ends taper smoothly',
+  bumperStyle: "Bumper style: 'solid' or 'hollow' (enclosed air pocket inside each bumper, softer and better at absorbing impacts; works best in TPU; falls back to solid with a warning when too thin or too short)",
+  bumperShell: 'Hollow bumpers: material left around the air pocket on every side',
+  backPattern: "Back pattern: 'none', 'hex', 'circles', 'diamonds', 'squares', 'triangles', 'lines' or 'waves'",
+  backPatternMode: "Back pattern mode: 'through' (holes through the back plate) or 'relief' (engraved into the outer back face)",
+  backPatternDepth: 'Back relief depth (reduced so that at least 0.6 mm of back remains)',
+  backPatternSize: 'Back pattern cell size (hole width / diameter / stripe width)',
+  backPatternWeb: 'Material between back pattern cells (at least 1.2)',
+  patternMargin: 'Distance of the patterns from the back edge rounding, the camera opening and the side cut-outs',
+  sidePattern: "Side pattern on the straight side faces: 'none', 'ribs', 'slots', 'dots', 'chevrons' or 'waves'",
+  sidePatternMode: "Side pattern mode: 'through' (holes through the wall, only where the cavity wall is straight, so mostly the 12 mini) or 'relief' (engraved)",
+  sidePatternDepth: 'Side relief depth (reduced so that at least 0.6 mm of wall remains)',
+  sidePatternSize: 'Side pattern element size (slot / rib width, dot diameter, stripe thickness)',
+  sidePatternSpacing: 'Material between side pattern elements',
 };
 
 export function buildSchema() {
   const numeric = {};
   for (const [key, [min, max, step]] of Object.entries(LIMITS)) {
-    numeric[key] = { type: 'number', unit: 'mm', min, max, step, default: DEFAULTS[key], description: DESCRIPTIONS[key] };
+    numeric[key] = { type: 'number', unit: UNITS[key] ?? 'mm', min, max, step, default: DEFAULTS[key], description: DESCRIPTIONS[key] };
   }
   return {
     numeric,
@@ -37,7 +53,9 @@ export function buildSchema() {
         default: DEFAULTS.model, description: DESCRIPTIONS.model,
       },
       buttons: { type: 'enum', values: BUTTON_STYLES, default: DEFAULTS.buttons, description: DESCRIPTIONS.buttons, urlAliases: ['covers, covered, flex (cover)', 'cut, open (cutout)'] },
+      ...Object.fromEntries(ENUM_KEYS.filter((k) => k !== 'buttons').map((k) => [k, { type: 'enum', values: ENUMS[k], default: DEFAULTS[k], description: DESCRIPTIONS[k] }])),
     },
+    boolean: Object.fromEntries(BOOLS.map((k) => [k, { type: 'boolean', default: DEFAULTS[k], description: DESCRIPTIONS[k] }])),
   };
 }
 
@@ -50,23 +68,23 @@ export function stlFileName(p) {
 export function buildInfo(model, warnings = []) {
   const p = model.params, d = model.dims, ph = d.ph;
   const warn = [...warnings];
-  if (ph.magsafe && p.back > 2.1) {
-    warn.push(`Back thickness ${p.back} mm is above the 2.1 mm Apple allows for MagSafe: wireless charging and magnets may work poorly (total gap to the phone: ${r2(p.back + d.c)} mm).`);
+  if (ph.magsafe && d.back > 2.1) {
+    warn.push(`Effective back thickness ${r2(d.back)} mm is above the 2.1 mm Apple allows for MagSafe${p.protectCamera && d.back > p.back ? ' (raised by the camera protection)' : ''}: wireless charging and magnets may work poorly (total gap to the phone: ${r2(d.back + d.c)} mm). Camera protection may weaken MagSafe: it is your choice, lower cameraRecess or turn protectCamera off to prefer MagSafe.`);
   }
   if (p.lip < d.lipEff - 1e-9) warn.push(`Lip height raised from ${p.lip} to ${r2(d.lipEff)} mm: the 45 degree support-free chamfer under the lip needs that much room.`);
-  if (p.cameraRing > 0 && d.ringOut === 0) {
-    warn.push(`The camera ring (${p.cameraRing} mm) ends inside the case back, so it has no visible effect: the camera is already recessed ${r2(d.c + d.back - ph.camera.protrusion)} mm below the back face. Use more than ${r2(d.c + d.back - ph.camera.protrusion)} mm to get a ring.`);
+  if (!p.protectCamera && d.cameraRecessed < 0) {
+    warn.push(`The camera sticks out ${r2(-d.cameraRecessed)} mm beyond the case back, so the lenses can touch a table. Turn on protectCamera or use a back of at least ${r2(d.camTop - d.c + p.cameraRecess)} mm.`);
   }
-  if (d.ringOut > 0) {
-    warn.push(`The camera ring sticks out ${r2(d.ringOut)} mm beyond the case back: the case then rests on the ring, so printing back-down needs supports under the back plate. Use a ring of at most ${r2(d.c + d.back - ph.camera.protrusion)} mm to print without supports.`);
-  }
+  if (p.bumperStyle === 'hollow' && p.bumper > 0 && d.bumper.style !== 'hollow') warn.push(...d.bumper.notes);
+  if (p.bumperStyle === 'hollow' && p.bumper === 0) warn.push('Hollow bumpers need a bumper thickness above 0: nothing was changed.');
+  warn.push(...(d.patterns?.warnings || []));
   const covers = d.covers || [];
   if (covers.some((c) => c.tooThin)) warn.push('Wall is too thin for the button covers: the membrane over a button may rub on it. Increase the wall or use cutouts.');
   const vol = model.case.volume() / 1000;
 
   const camera = ph.camera;
   const openings = {
-    camera: { x0: camera.x0, y0: camera.y0, width: camera.w, height: camera.h, margin: p.cameraMargin, ring: p.cameraRing > 0 && d.ringOut > 0 },
+    camera: { x0: camera.x0, y0: camera.y0, width: camera.w, height: camera.h, margin: p.cameraMargin },
     buttons: p.buttons === 'cover'
       ? { style: 'cover', cutouts: ['ring-silent'], covered: ph.buttons.filter((b) => b.name !== 'ring-silent').map((b) => b.name) }
       : { style: 'cutout', cutouts: ph.buttons.map((b) => b.name), covered: [] },
@@ -82,8 +100,18 @@ export function buildInfo(model, warnings = []) {
     outer: { width: d.outer.width, height: d.outer.height, thickness: d.outer.thickness, unit: 'mm' },
     wallToPhone: r2(d.sideOut),
     backToPhone: r2(d.c + d.back),
+    back: { requested: p.back, effective: r2(d.back), raisedByCameraProtection: p.protectCamera && d.backRaised },
     lip: { requested: p.lip, effective: r2(d.lipEff), openingOutsideGlass: 0.2, undersideChamferDeg: 45 },
-    camera: { recessBelowBackFace: r2(d.c + d.back - ph.camera.protrusion), ringProtrudesMm: r2(d.ringOut) },
+    camera: {
+      topAboveBackGlass: r2(d.camTop), protected: p.protectCamera && d.cameraRecessed >= p.cameraRecess - 1e-6,
+      recessBelowBackFace: r2(d.cameraRecessed), sticksOutMm: r2(Math.max(0, -d.cameraRecessed)),
+      summary: d.cameraRecessed >= 0 ? `camera recessed by ${r2(d.cameraRecessed)} mm${p.protectCamera ? ' (protected)' : ''}` : `camera sticks out by ${r2(-d.cameraRecessed)} mm`,
+    },
+    bumpers: p.bumper > 0 ? { thickness: p.bumper, coverageDeg: p.bumperAngle, style: d.bumper.style, requestedStyle: p.bumperStyle, shell: d.bumper.style === 'hollow' ? p.bumperShell : null, pocketVolumeCm3: r2(d.bumper.pocketVolume / 1000) } : null,
+    patterns: {
+      back: d.patterns.back, sides: d.patterns.sides,
+      estimatedMaterialSaved: { cm3: r2(d.patterns.savedMm3 / 1000), grams: { tpu: grams(d.patterns.savedMm3 / 1000, DENSITY.tpu), pla: grams(d.patterns.savedMm3 / 1000, DENSITY.pla) } },
+    },
     openings,
     parts: { case: { volumeCm3: r2(vol), grams: { tpu: grams(vol, DENSITY.tpu), pla: grams(vol, DENSITY.pla) } } },
     material: { recommended: 'TPU 95A', densityGcm3: DENSITY, note: 'Rigid PLA/PETG cases are hard to fit: the lip does not flex over the phone. Use TPU 95A.' },
@@ -133,7 +161,12 @@ export function mergeParams(current, partial = {}, replace = false) {
     if (k in inc && Number(inc[k]) !== params[k]) clamped.push(`${k}: ${JSON.stringify(inc[k])} -> ${params[k]} (allowed ${LIMITS[k][0]}..${LIMITS[k][1]})`);
   }
   if ('model' in inc && normalizeModel(inc.model) == null) clamped.push(`model: ${JSON.stringify(inc.model)} -> ${params.model} (allowed ${PHONE_IDS.join(', ')})`);
-  if ('buttons' in inc && normalizeButtons(inc.buttons) == null) clamped.push(`buttons: ${JSON.stringify(inc.buttons)} -> ${params.buttons} (allowed ${BUTTON_STYLES.join(', ')})`);
+  for (const k of ENUM_KEYS) {
+    if (k in inc && normalizeEnum(k, inc[k]) == null) clamped.push(`${k}: ${JSON.stringify(inc[k])} -> ${params[k]} (allowed ${ENUMS[k].join(', ')})`);
+  }
+  for (const k of BOOLS) {
+    if (k in inc && normalizeBool(inc[k]) == null) clamped.push(`${k}: ${JSON.stringify(inc[k])} -> ${params[k]} (allowed true, false)`);
+  }
   return { params, ignored, clamped };
 }
 
@@ -175,9 +208,12 @@ export function parseUrl(search = '', hash = '') {
       if (k === 'model') {
         const m = normalizeModel(v);
         if (m) params.model = m; else ignored.push(`model=${v} is not a known phone (use ${PHONE_IDS.join(', ')})`);
-      } else if (k === 'buttons') {
-        const b = normalizeButtons(v);
-        if (b) params.buttons = b; else ignored.push(`buttons=${v} is not valid (use cutout or cover)`);
+      } else if (ENUM_KEYS.includes(k)) {
+        const b = normalizeEnum(k, v);
+        if (b) params[k] = b; else ignored.push(`${k0}=${v} is not valid (use ${ENUMS[k].join(', ')})`);
+      } else if (BOOLS.includes(k)) {
+        const b = normalizeBool(v);
+        if (b != null) params[k] = b; else ignored.push(`${k0}=${v} is not valid (use 1 or 0)`);
       } else if (NUMERIC_KEYS.includes(k)) {
         if (v.trim() !== '' && Number.isFinite(Number(v))) params[k] = Number(v);
         else ignored.push(`${k0}=${v} is not a number`);
@@ -205,7 +241,7 @@ export function buildShareUrl(p, base) {
   const diff = diffFromDefaults(p);
   const q = [];
   q.push(`model=${p.model}`);
-  for (const k of [...NUMERIC_KEYS, 'buttons']) if (k in diff) q.push(`${k}=${diff[k]}`);
+  for (const k of [...NUMERIC_KEYS, ...ENUM_KEYS, ...BOOLS]) if (k in diff) q.push(`${k}=${typeof diff[k] === 'boolean' ? (diff[k] ? 1 : 0) : diff[k]}`);
   return `${base}?${q.join('&')}`;
 }
 

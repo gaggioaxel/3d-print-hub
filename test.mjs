@@ -35,6 +35,15 @@ const cases = [
   { name: 'snap small', p: { hinge: 'snap', width: 40, depth: 40, height: 25, radius: 8 } },
   { name: 'snap tiny corners', p: { hinge: 'snap', width: 45, depth: 60, height: 30, radius: 16, wave: false } },
   { name: 'pip small', p: { width: 40, depth: 40, height: 25, radius: 8 } },
+  // Guarded tongue latch (rails + slit tongue), both hinge types, low and tall boxes.
+  { name: 'guarded default', p: { latchStyle: 'guarded' } },
+  { name: 'guarded low', p: { latchStyle: 'guarded', height: 16, thickness: 3 } },
+  { name: 'guarded tall wide', p: { latchStyle: 'guarded', width: 220, depth: 140, height: 80, thickness: 3 } },
+  { name: 'guarded snap', p: { latchStyle: 'guarded', hinge: 'snap' } },
+  { name: 'guarded snap low', p: { latchStyle: 'guarded', hinge: 'snap', height: 16, thickness: 3 } },
+  { name: 'guarded snap tall', p: { latchStyle: 'guarded', hinge: 'snap', width: 220, depth: 140, height: 120, thickness: 3 } },
+  { name: 'guarded small', p: { latchStyle: 'guarded', width: 40, depth: 40, height: 25, radius: 8 } },
+  { name: 'guarded big corners', p: { latchStyle: 'guarded', hinge: 'snap', width: 45, depth: 60, height: 30, radius: 16, wave: false } },
   { name: 'smooth', p: { wave: false, fillet: 0, radius: 2, width: 60, depth: 45, height: 20 } },
 ];
 
@@ -93,6 +102,76 @@ function check(p, { step = 2.5, verbose = false } = {}) {
     }
     snapInfo = `snap until ${last}° (max ${maxDeg.toFixed(1)}°), peak ${peak.toFixed(1)} mm³`;
     if (last > maxDeg) problems.push(`snap interferes until ${last}° (max ${maxDeg.toFixed(1)}°)`);
+  }
+
+  // Guarded tongue latch: rails, flap sides, slits and hook engagement.
+  const G = d.guard;
+  if (G) {
+    const Ny = -d.D / 2;
+    const slab = (x0, x1, y0, y1, z0, z1) => {
+      const b = wasm.Manifold.cube([x1 - x0, y1 - y0, z1 - z0]).translate([x0, y0, z0]);
+      return b;
+    };
+    const part = (solid, ...box) => {
+      const b = slab(...box), r = solid.intersect(b);
+      b.delete();
+      return r;
+    };
+    if (Math.abs(G.fw - d.fw) > 1e-9 || G.tw / G.fw < 0.45 || G.tw / G.fw > 0.65) problems.push(`tongue/flap width ${G.tw}/${G.fw}`);
+    if (G.zr0 + G.prot > d.Hb - 2) problems.push('rails too short');
+    // Rails (base, in front of the wall): never touch the lid at any angle.
+    const rails = [part(m.base, -G.railX1 - 1, -G.railX0 + 0.01, Ny - 10, Ny - 0.05, 0, d.H), part(m.base, G.railX0 - 0.01, G.railX1 + 1, Ny - 10, Ny - 0.05, 0, d.H)];
+    if (rails.some((r) => r.volume() < 20)) problems.push('rails missing');
+    const rb = rails[0].boundingBox();
+    if (Math.abs(rb.min[1] - (Ny - G.prot)) > 1e-3) problems.push(`rail protrusion ${(Ny - rb.min[1]).toFixed(2)} != ${G.prot.toFixed(2)}`);
+    for (const r of rails) {
+      for (let a = 0; a <= 180; a += step) {
+        const v = swing(m, m.lid, m.axis, a, r);
+        if (v > 0.001) problems.push(`rail hits lid at ${a}°: ${v.toFixed(3)}`);
+      }
+      r.delete();
+    }
+    // Flap outer face flush with the rail outer face.
+    const flapOut = part(m.lid, -G.fw / 2, G.fw / 2, Ny - 20, Ny - 0.05, 0, d.H);
+    if (Math.abs(flapOut.boundingBox().min[1] - (Ny - G.prot)) > 0.01 && Math.abs(flapOut.boundingBox().min[1] - (Ny - G.prot - 2.5)) > 0.01) problems.push('flap not flush with rails');
+    flapOut.delete();
+    // Side parts of the flap (outside the tongue and slits) never touch the base.
+    const edge = G.tw / 2 + G.sw / 2;
+    for (const s of [-1, 1]) {
+      const side = part(m.lid, s > 0 ? edge : -G.fw, s > 0 ? G.fw : -edge, Ny - 20, Ny - 0.05, 0, d.H);
+      if (side.volume() < 5) problems.push('flap side part missing');
+      for (let a = 0; a <= 180; a += step === 2.5 ? 1 : 2.5) {
+        const v = swing(m, side, m.axis, a);
+        if (v > 0.001) problems.push(`flap side hits base at ${a}°: ${v.toFixed(3)}`);
+      }
+      side.delete();
+      // Slit: a thin probe through it, over the whole slit height, is free.
+      const probe = slab(s * (G.tw / 2 + G.sw / 2) - 0.3, s * (G.tw / 2 + G.sw / 2) + 0.3, Ny - 8, Ny - 0.02, G.zb - 0.5, G.zt - 0.05);
+      const pv = vol(probe, m.lid);
+      probe.delete();
+      if (pv > 1e-6) problems.push(`slit blocked: ${pv.toFixed(3)}`);
+    }
+    // The tongue is a separate cantilever: width and its own volume exist.
+    const tongue = part(m.lid, -edge, edge, Ny - 20, Ny - 0.05, 0, d.H);
+    if (tongue.volume() < 20) problems.push('tongue missing');
+    // Hook engagement: lifted over the catch it overlaps by (bd - c), 0.3..0.8 mm.
+    const eng = d.bd - d.c;
+    if (eng < 0.3 || eng > 0.8) problems.push(`engagement ${eng.toFixed(2)}`);
+    const lift = (dy, dz) => {
+      const l = tongue.translate([0, -dy, dz]);
+      const v = vol(m.base, l);
+      l.delete();
+      return v;
+    };
+    if (lift(0, 0) > 0.001) problems.push('hook touches the catch at rest');
+    if (lift(0, d.c + 0.4) < 0.1) problems.push('hook does not engage the catch');
+    if (lift(eng - 0.08, d.c + 0.4) < 0.01) problems.push('engagement shallower than intended');
+    if (lift(eng + 0.03, d.c + 0.4) > 0.001) problems.push('hook still catches beyond the intended engagement');
+    // Flap top is rounded: no sharp 90° corner at the outer top edge.
+    const topEdge = part(m.lid, -G.fw / 2, G.fw / 2, Ny - G.prot, Ny - G.prot + 0.3, d.H - 0.2, d.H + 1);
+    if (topEdge.volume() > 1e-3) problems.push('flap top edge is not rounded');
+    topEdge.delete();
+    tongue.delete();
   }
 
   if (!snap) {
@@ -201,6 +280,7 @@ for (let i = 0; i < runs; i++) {
   p.wave = rnd() > 0.3;
   p.latch = rnd() > 0.2;
   p.insert = rnd() > 0.2;
+  p.latchStyle = rnd() > 0.5 ? 'guarded' : 'flap';
   p.hinge = rnd() > 0.5 ? 'snap' : 'print-in-place';
   const walls = [];
   const nY = Math.floor(rnd() * 3), nX = Math.floor(rnd() * 3);

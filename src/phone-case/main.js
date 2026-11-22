@@ -3,7 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import Module from 'manifold-3d';
 import wasmBinary from '../../node_modules/manifold-3d/manifold.wasm';
-import { DEFAULTS, LIMITS, PHONES, PHONE_IDS, sanitize, derive, buildModel } from './geometry.js';
+import { DEFAULTS, LIMITS, UNITS, ENUMS, PHONES, PHONE_IDS, sanitize, derive, buildModel } from './geometry.js';
 import { buildInfo, buildSchema, buildSTL, stlFileName, toBase64, mergeParams, parseUrl, resolveConfig, buildShareUrl } from './info.js';
 import { version } from '../../package.json';
 import { mountAiButton } from '../shared/ai-button.js';
@@ -29,16 +29,40 @@ let showGhost = true;
 try { showGhost = localStorage.getItem(STORE_GHOST) !== '0'; } catch { /* ignore */ }
 
 // ---------- Panel ----------
+const OPTION_LABELS = {
+  bumperStyle: { solid: 'Solid', hollow: 'Hollow (softer, best in TPU)' },
+  backPatternMode: { through: 'Holes through the back', relief: 'Engraved (relief)' },
+  sidePatternMode: { through: 'Holes through the wall', relief: 'Engraved (relief)' },
+  backPattern: { none: 'None', hex: 'Hexagons', circles: 'Circles', diamonds: 'Diamonds', squares: 'Squares', triangles: 'Triangles', lines: 'Lines', waves: 'Waves' },
+  sidePattern: { none: 'None', ribs: 'Ribs', slots: 'Slots', dots: 'Dots', chevrons: 'Chevrons', waves: 'Waves' },
+};
+// items: [key, label] = slider, { select: key, label } = dropdown, { check: key, label } = checkbox.
 const GROUPS = [
   { title: 'Fit and walls', items: [['wall', 'Side wall'], ['back', 'Back thickness'], ['clearance', 'Clearance to the phone']] },
   { title: 'Screen lip', items: [['lip', 'Lip height above the glass']] },
-  { title: 'Camera', items: [['cameraMargin', 'Camera opening margin'], ['cameraRing', 'Camera guard ring']] },
+  {
+    title: 'Camera',
+    items: [['cameraMargin', 'Camera opening margin'], { check: 'protectCamera', label: 'Protect the camera (thicker flat back)' }, ['cameraRecess', 'Camera recess below the back face']],
+  },
   {
     title: 'Side buttons',
     choice: ['buttons', [['cutout', 'Cutouts (open slots)'], ['cover', 'Covers (thin flexible wall with a bump, TPU)']]],
     items: [['buttonMargin', 'Cutout margin']],
   },
-  { title: 'Extras', items: [['bumper', 'Corner bumpers']] },
+  {
+    title: 'Corner bumpers',
+    items: [['bumper', 'Corner bumpers: thickness'], ['bumperAngle', 'Corner coverage (°)'], { select: 'bumperStyle', label: 'Bumper style' }, ['bumperShell', 'Hollow bumper shell']],
+    hint: 'Hollow bumpers have a closed air pocket: softer and better at absorbing impacts, best in TPU. They fall back to solid when too thin.',
+  },
+  {
+    title: 'Back pattern',
+    items: [{ select: 'backPattern', label: 'Pattern' }, { select: 'backPatternMode', label: 'Mode' }, ['backPatternSize', 'Cell size'], ['backPatternWeb', 'Material between cells'], ['backPatternDepth', 'Relief depth'], ['patternMargin', 'Margin from edges and openings']],
+  },
+  {
+    title: 'Side pattern',
+    items: [{ select: 'sidePattern', label: 'Pattern' }, { select: 'sidePatternMode', label: 'Mode' }, ['sidePatternSize', 'Element size'], ['sidePatternSpacing', 'Spacing'], ['sidePatternDepth', 'Relief depth']],
+    hint: 'Through-holes on the sides need a straight cavity wall: mostly the iPhone 12 mini. Use relief on the XR.',
+  },
 ];
 const inputs = {};
 function buildPanel() {
@@ -70,8 +94,36 @@ function buildPanel() {
       }
       sec.append(box);
     }
-    for (const [key, label] of g.items) {
+    for (const item of g.items) {
+      if (item.check) {
+        const lab = document.createElement('label');
+        lab.className = 'toggle';
+        lab.style.marginBottom = '10px';
+        const cb = Object.assign(document.createElement('input'), { type: 'checkbox', checked: !!params[item.check] });
+        cb.addEventListener('change', () => { params[item.check] = cb.checked; changed(); });
+        lab.append(cb, item.label);
+        sec.append(lab);
+        inputs[item.check] = { check: cb, field: lab };
+        continue;
+      }
+      if (item.select) {
+        const key = item.select;
+        const f = document.createElement('div');
+        f.className = 'field';
+        f.innerHTML = `<label><span>${item.label}</span></label>`;
+        const s2 = document.createElement('select');
+        s2.setAttribute('aria-label', g.title + ': ' + item.label);
+        s2.style.gridColumn = '1 / -1';
+        for (const v of ENUMS[key]) s2.append(Object.assign(document.createElement('option'), { value: v, textContent: OPTION_LABELS[key]?.[v] ?? v }));
+        s2.addEventListener('change', () => { params[key] = s2.value; changed(); });
+        f.append(s2);
+        sec.append(f);
+        inputs[key] = { select: s2, field: f };
+        continue;
+      }
+      const [key, label] = item;
       const [min, max, step] = LIMITS[key];
+      const unitText = UNITS[key] === 'deg' ? '°' : 'mm';
       const f = document.createElement('div');
       f.className = 'field';
       f.dataset.key = key;
@@ -81,9 +133,9 @@ function buildPanel() {
       const wrap = document.createElement('div');
       wrap.className = 'num';
       const num = Object.assign(document.createElement('input'), { type: 'number', min, max, step, value: params[key] });
-      num.setAttribute('aria-label', label + ' in mm');
+      num.setAttribute('aria-label', label + (unitText === 'mm' ? ' in mm' : ' in degrees'));
       const unit = document.createElement('span');
-      unit.textContent = 'mm';
+      unit.textContent = unitText;
       wrap.append(num, unit);
       range.addEventListener('input', () => { num.value = range.value; params[key] = +range.value; changed(); });
       num.addEventListener('change', () => {
@@ -95,6 +147,7 @@ function buildPanel() {
       sec.append(f);
       inputs[key] = { range, num, field: f };
     }
+    if (g.hint) sec.append(Object.assign(document.createElement('p'), { className: 'hint', textContent: g.hint }));
     root.append(sec);
   }
   refreshPanel();
@@ -104,8 +157,19 @@ function refreshPanel() {
   for (const [key, el] of Object.entries(inputs)) {
     if (el.radios) for (const rb of el.radios) rb.checked = rb.value === params[key];
     if (el.range) { el.range.value = params[key]; el.num.value = params[key]; }
+    if (el.select) el.select.value = params[key];
+    if (el.check) el.check.checked = !!params[key];
   }
-  inputs.buttonMargin.field.classList.toggle('disabled', false);
+  const off = (key, flag) => inputs[key].field.classList.toggle('disabled', !!flag);
+  off('cameraRecess', !params.protectCamera);
+  off('bumperAngle', !params.bumper); off('bumperStyle', !params.bumper);
+  off('bumperShell', !params.bumper || params.bumperStyle !== 'hollow');
+  const bp = params.backPattern === 'none';
+  for (const k of ['backPatternMode', 'backPatternSize', 'backPatternWeb', 'patternMargin']) off(k, bp);
+  off('backPatternDepth', bp || params.backPatternMode !== 'relief');
+  const sp = params.sidePattern === 'none';
+  for (const k of ['sidePatternMode', 'sidePatternSize', 'sidePatternSpacing']) off(k, sp);
+  off('sidePatternDepth', sp || params.sidePatternMode !== 'relief');
   $('ghost').checked = showGhost;
 }
 
@@ -229,6 +293,10 @@ function rebuild() {
     ['Case outside', `${fmt(d.outer.width)} × ${fmt(d.outer.height)} × ${fmt(d.outer.thickness)} mm`],
     ['Material', `${fmt(lastInfo.parts.case.volumeCm3)} cm³<br>TPU ~${Math.round(g.tpu)} g · PLA ~${Math.round(g.pla)} g`],
     ['Fit', `wall ${fmt(d.sideOut)} mm, back ${fmt(d.c + d.back)} mm to the phone`],
+    ['Back', `${fmt(d.back)} mm effective${d.backRaised ? ` (raised from ${fmt(d.backRequested)})` : ''}`],
+    ['Camera', lastInfo.camera.summary],
+    ...(lastInfo.patterns.back || lastInfo.patterns.sides ? [['Patterns', [lastInfo.patterns.back && `back ${lastInfo.patterns.back.pattern}: ${lastInfo.patterns.back.cells} cells`, lastInfo.patterns.sides && `sides ${lastInfo.patterns.sides.pattern}: ${lastInfo.patterns.sides.elements} elements`, `~${fmt(lastInfo.patterns.estimatedMaterialSaved.cm3 * 1.21)} g saved (TPU)`].filter(Boolean).join('<br>')]] : []),
+    ...(lastInfo.bumpers ? [['Bumpers', `${lastInfo.bumpers.thickness} mm, ${lastInfo.bumpers.coverageDeg}°, ${lastInfo.bumpers.style}`]] : []),
     ['Compute', `${Math.round(performance.now() - t0)} ms`],
   ].map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('');
   $('phoneNote').textContent = `Case outside ${fmt(d.outer.width)} × ${fmt(d.outer.height)} × ${fmt(d.outer.thickness)} mm, ~${Math.round(g.tpu)} g in TPU.`;

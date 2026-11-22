@@ -30,7 +30,9 @@ for the solid geometry). The built page is a single self-contained HTML file tha
     pose: lid opened 180° and lying flat on the bed next to the base.
   - **Snap-on clip**: C-shaped clips on the base and pins on the lid; the lid opens up to 180° and hangs behind the
     box. The box STL holds two separate parts side by side: the base upright and the lid upside down.
-- **Snap latch** on the front: a long, thin flap with a small engagement, so it closes with little force.
+- **Snap latch** on the front, in two styles: a simple flexible flap (default) with a small engagement, so it closes
+  with little force, or a **guarded tongue**: two guide rails on the base form a channel for the lid flap and a slit
+  tongue carries the hook that clicks under a catch (`latchStyle=guarded` in the URL).
 - **Insert with compartments**: a separate tray that drops into the (empty) box with a set clearance per side.
   - Click a compartment to split it into N columns or rows — every row can have a different number of columns.
   - Click a divider to drag it, turn it into a handle or remove it (double-click also removes it; the compartments merge).
@@ -79,9 +81,9 @@ for the solid geometry). The built page is a single self-contained HTML file tha
 ## Phone Case
 
 A parametric, 3D-printable **protective phone case** fitted to the exact phone: sizes come from Apple's
-dimensional drawings (iPhone 12 mini, iPhone XR). Cutouts for the rear camera (with an optional guard ring), the side
+dimensional drawings (iPhone 12 mini, iPhone XR). Cutouts for the rear camera (kept below the back face by a thicker flat back), the side
 buttons (open slots, or a thin flexible wall with a bump over the buttons) and the Lightning port / speaker, a screen lip that
-rises above the glass but never touches it (underside chamfered, no supports), optional corner bumpers. The STL comes out
+rises above the glass but never touches it (underside chamfered, no supports), optional corner bumpers (solid or hollow, adjustable coverage) and back/side patterns. The STL comes out
 in print pose: back on the bed, opening up.
 
 **Try it:** https://gaggioaxel.github.io/3d-print-hub/phone-case/
@@ -96,19 +98,32 @@ Adding a phone = adding an entry to [`src/phone-case/phones.js`](src/phone-case/
 
 All optional; out-of-range values are clamped, invalid ones ignored (the page shows a notice).
 Example: `/phone-case/?model=iphone-12-mini&wall=1.6&back=1.4&lip=1.2&buttons=cover`
+With bumpers and patterns: `/phone-case/?bumper=2.5&bumperAngle=40&bumperStyle=hollow&backPattern=hex&sidePattern=chevrons`.
+The old `cameraRing` parameter was removed (it lifted the case off the bed): unknown parameters are ignored with a notice.
 
 | name | meaning | min..max | default |
 |------|---------|----------|---------|
 | `model` | `iphone-12-mini` or `iphone-xr` | | `iphone-12-mini` |
 | `wall` | side wall thickness (mm) | 1..3 | 1.6 |
-| `back` | back plate thickness (mm) | 0.8..3 | 1.4 |
+| `back` | back plate thickness (mm); raised automatically by `protectCamera` when the camera needs more | 0.8..4 | 1.4 |
 | `clearance` | gap to the phone (mm) | 0.1..1 | 0.3 |
 | `lip` | lip height above the glass (mm) | 0.6..3 | 1.2 |
 | `cameraMargin` | camera opening margin (mm) | 0.3..2 | 1 |
-| `cameraRing` | camera guard ring above the camera (mm, 0 = none) | 0..3 | 0 |
+| `protectCamera` | 1/0: thicker flat back so the camera sits below the back face (the 12 mini may leave the 2.1 mm MagSafe limit: the page warns) | 1 or 0 | 1 |
+| `cameraRecess` | camera recess below the back face (mm) | 0..1.5 | 0.4 |
 | `buttons` | `cutout` (open slots) or `cover` (flexible wall + bump, TPU) | | `cutout` |
 | `buttonMargin` | cutout margin around buttons (mm) | 0.2..1.5 | 0.5 |
-| `bumper` | extra thickness at the four corners (mm) | 0..3 | 0 |
+| `bumper` | corner bumper thickness (mm, 0 = none) | 0..3 | 0 |
+| `bumperAngle` | corner coverage: degrees of each corner arc, centred on the diagonal, smooth taper | 5..90 | 90 |
+| `bumperStyle` | `solid` or `hollow` (closed air pocket, softer, best in TPU; falls back to solid with a warning when too thin) | | `solid` |
+| `bumperShell` | hollow bumpers: material around the pocket (mm) | 0.8..2 | 1 |
+| `backPattern` | `none` `hex` `circles` `diamonds` `squares` `triangles` `lines` `waves` | | `none` |
+| `backPatternMode` | `through` (holes) or `relief` (engraved into the outer back face) | | `through` |
+| `backPatternSize`, `backPatternWeb`, `backPatternDepth` | cell size, material between cells, relief depth (mm) | 3..20, 1.2..6, 0.2..1.5 | 6, 1.6, 0.6 |
+| `patternMargin` | pattern distance from edges, camera and cut-outs (mm) | 1..10 | 2.5 |
+| `sidePattern` | `none` `ribs` `slots` `dots` `chevrons` `waves` (straight side faces, clear of buttons and ports) | | `none` |
+| `sidePatternMode` | `relief` or `through` (through only where the cavity wall is straight: 12 mini) | | `relief` |
+| `sidePatternSize`, `sidePatternSpacing`, `sidePatternDepth` | element size, spacing, relief depth (mm) | 2..12, 1.2..8, 0.2..1.2 | 3, 2.5, 0.6 |
 
 `#config=<base64url JSON>` carries an exact config. **Use with AI** gives an assistant everything it needs to answer with a link;
 agents with a browser can use `window.phoneCase` (`ready`, `getParams`, `setParams`, `getInfo`, `schema`, `getSTL`, `download`, `reset`;

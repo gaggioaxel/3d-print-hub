@@ -34,6 +34,7 @@ const GROUPS = [
     title: 'Hinge, latch and tolerances',
     choice: ['hinge', [['print-in-place', 'Print-in-place hinge (printed assembled)'], ['snap', 'Snap-on clip hinge (print apart, push together)']]],
     toggle: ['latch', 'Snap latch'],
+    choice2: ['latchStyle', [['flap', 'Simple flap'], ['guarded', 'Guarded tongue']]],
     items: [['clearance', 'Hinge and latch clearance']] },
   {
     title: 'Insert with compartments',
@@ -49,13 +50,12 @@ function buildPanel() {
     const h = document.createElement('h2');
     h.textContent = g.title;
     sec.append(h);
-    if (g.choice) {
-      const [key, options] = g.choice;
+    const addChoice = (key, options, aria) => {
       const box = document.createElement('div');
       box.setAttribute('role', 'radiogroup');
-      box.setAttribute('aria-label', 'Hinge type');
+      box.setAttribute('aria-label', aria);
       box.style.marginBottom = '10px';
-      inputs[key] = { radios: [] };
+      inputs[key] = { radios: [], box };
       for (const [value, label] of options) {
         const lab = document.createElement('label');
         lab.className = 'toggle';
@@ -67,7 +67,8 @@ function buildPanel() {
         inputs[key].radios.push(rb);
       }
       sec.append(box);
-    }
+    };
+    if (g.choice) addChoice(g.choice[0], g.choice[1], 'Hinge type');
     if (g.toggle) {
       const [key, label] = g.toggle;
       const lab = document.createElement('label');
@@ -81,6 +82,7 @@ function buildPanel() {
       sec.append(lab);
       inputs[key] = { cb };
     }
+    if (g.choice2) addChoice(g.choice2[0], g.choice2[1], 'Latch style');
     for (const [key, label, axis] of g.items) {
       const [min, max, step] = LIMITS[key];
       const f = document.createElement('div');
@@ -128,6 +130,8 @@ function refreshPanel() {
     if (el.cb) el.cb.checked = params[key];
     if (el.range) { el.range.value = params[key]; el.num.value = params[key]; }
   }
+  inputs.latchStyle.box.style.opacity = params.latch ? '' : '0.45';
+  for (const rb of inputs.latchStyle.radios) rb.disabled = !params.latch;
   for (const k of ['waveAmp', 'wavePeriod']) inputs[k].field.classList.toggle('disabled', !params.wave);
   for (const k of ['insertWall', 'insertGap']) inputs[k].field.classList.toggle('disabled', !params.insert);
   $('dividers').classList.toggle('disabled', !params.insert);
