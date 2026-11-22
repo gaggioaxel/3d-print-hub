@@ -115,6 +115,8 @@ The old `cameraRing` parameter was removed (it lifted the case off the bed): unk
 | `buttonMargin` | cutout margin around buttons (mm) | 0.2..1.5 | 0.5 |
 | `bumper` | corner bumper thickness (mm, 0 = none) | 0..3 | 0 |
 | `bumperAngle` | corner coverage: degrees of each corner arc, centred on the diagonal, smooth taper | 5..90 | 90 |
+| `bumperEdge` | bumper ends: `smooth` (long taper) or `sharp` (short shoulder, vertical end faces) | | `smooth` |
+| `bumperEdgeAngle` | sharp ends: angle between the end face and the side wall (90 = square step) | 30..90 | 80 |
 | `bumperStyle` | `solid` or `hollow` (closed air pocket, softer, best in TPU; falls back to solid with a warning when too thin) | | `solid` |
 | `bumperShell` | hollow bumpers: material around the pocket (mm) | 0.8..2 | 1 |
 | `backPattern` | `none` `hex` `circles` `diamonds` `squares` `triangles` `lines` `waves` | | `none` |

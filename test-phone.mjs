@@ -52,6 +52,14 @@ const COMBOS = [
     [`side ${k} relief`, { sidePattern: k, sidePatternMode: 'relief' }],
   ]),
   // dense and sparse extremes, combined with bumpers
+  // sharp bumper ends: edge angle x coverage x solid/hollow, thin and thick
+  ...[30, 80, 90].flatMap((ea) => [5, 45, 90].flatMap((ba) => [
+    [`sharp ${ea}/${ba} thin 0.6`, { bumper: 0.6, bumperAngle: ba, bumperEdge: 'sharp', bumperEdgeAngle: ea }],
+    [`sharp ${ea}/${ba} solid 2.5`, { bumper: 2.5, bumperAngle: ba, bumperEdge: 'sharp', bumperEdgeAngle: ea }],
+    [`sharp ${ea}/${ba} hollow 2.5${ba < 45 ? ' (fallback)' : ''}`, { bumper: 2.5, bumperAngle: ba, bumperEdge: 'sharp', bumperEdgeAngle: ea, bumperStyle: 'hollow' }],
+  ])),
+  ['sharp 85 hollow 3 shell .8 + patterns', { bumper: 3, bumperAngle: 60, bumperEdge: 'sharp', bumperEdgeAngle: 85, bumperStyle: 'hollow', bumperShell: 0.8, backPattern: 'hex', sidePattern: 'chevrons', sidePatternSize: 4 }],
+  ['sharp 90 max bumper + cover + dots', { bumper: 3, bumperAngle: 90, bumperEdge: 'sharp', bumperEdgeAngle: 90, buttons: 'cover', sidePattern: 'dots', sidePatternSize: 2, sidePatternSpacing: 1.2, patternMargin: 1 }],
   ['dense hex through + chevrons', { backPattern: 'hex', backPatternSize: 3, backPatternWeb: 1.2, patternMargin: 1, sidePattern: 'dots', sidePatternSize: 2, sidePatternSpacing: 1.2, sidePatternMode: 'through', bumper: 2, bumperAngle: 60 }],
   ['dense circles relief + dots relief', { backPattern: 'circles', backPatternMode: 'relief', backPatternSize: 3, backPatternWeb: 1.2, backPatternDepth: 1.5, patternMargin: 1, sidePattern: 'dots', sidePatternSize: 2, sidePatternSpacing: 1.2, sidePatternDepth: 1.2, buttons: 'cover' }],
   ['dense triangles + slots', { backPattern: 'triangles', backPatternSize: 3, backPatternWeb: 1.2, patternMargin: 1, sidePattern: 'slots', sidePatternSize: 2, sidePatternSpacing: 1.2, sidePatternMode: 'through' }],
@@ -266,15 +274,33 @@ function check(name, params) {
     ok(pr(at(Math.PI / 4, bumpOff)), `${tag}: bumper material missing on the diagonal`);
     const half = (p.bumperAngle / 2) * (Math.PI / 180);
     // beyond the taper the wall is the normal wall: nothing at normal wall + 0.15
-    const farPhi = Math.PI / 4 + half + (tp + 1.5) / rho;
+    const sharp = p.bumperEdge === 'sharp';
+    const cotA = sharp ? 1 / Math.tan((p.bumperEdgeAngle * Math.PI) / 180) : 0;
+    const farPhi = Math.PI / 4 + half + (sharp ? p.bumper * cotA + 0.8 : tp + 1.5) / rho;
     ok(!pr(at(farPhi, d.sideOut + 0.15)), `${tag}: bumper reaches too far (angle ${p.bumperAngle})`);
-    if (p.bumperAngle < 90) ok(!pr(at(Math.PI / 4 - farPhi + Math.PI / 4, d.sideOut + 0.15)), `${tag}: bumper reaches too far on the other side`);
+    if (p.bumperAngle < 90 || sharp) ok(!pr(at(Math.PI / 2 - farPhi, d.sideOut + 0.15)), `${tag}: bumper reaches too far on the other side`);
+    if (sharp) {
+      // shoulder: full thickness up to the end of the sweep, then the extra thickness drops to ~0 within bumper*cot(angle) + 0.8 mm
+      const need = p.bumper - 0.15;
+      for (const sg of [1, -1]) {
+        const ph0 = (v) => Math.PI / 4 + sg * (half + v / rho);
+        ok(pr(at(ph0(-0.3), d.sideOut + need)), `${tag}: sharp end loses thickness inside the sweep (${sg})`);
+        // the end face is steep: just past the chamfer and the face's run, the thickness is already gone
+        const run = p.bumper * cotA + 0.8;
+        ok(!pr(at(ph0(run), d.sideOut + 0.15)), `${tag}: sharp end too long (${sg}), wall + 0.15 still covered ${run.toFixed(2)} mm past the sweep`);
+        // and a smooth taper would still carry material far beyond that point (guards against a silent fallback to the taper)
+        if (p.bumper >= 2 && p.bumperEdgeAngle >= 80) ok(!pr(at(ph0(run), d.sideOut + 0.15)) && !pr(at(ph0(2.2), d.sideOut + 0.5)), `${tag}: end not sharp (${sg})`);
+      }
+      ok(model.dims.bumper.style === (p.bumperStyle === 'hollow' && !/fallback/.test(name) ? 'hollow' : 'solid'), `${tag}: bumper style ${model.dims.bumper.style}`);
+    }
     // the thickness decreases monotonically along the taper (no hard step): sample three points
     const t0 = Math.PI / 4 + half + 0.2 * tp / rho, t1 = Math.PI / 4 + half + 0.5 * tp / rho, t2 = Math.PI / 4 + half + 0.8 * tp / rho;
     const thick = (phi) => { let lo2 = 0; for (let k = 0.2; k <= p.bumper + 0.01; k += 0.2) if (pr(at(phi, d.sideOut + k - 0.1))) lo2 = k; return lo2; };
     const th = [thick(t0), thick(t1), thick(t2)];
-    ok(th[0] >= th[1] - 1e-9 && th[1] >= th[2] - 1e-9, `${tag}: taper not monotonic (${th.join(', ')})`);
-    ok(th[0] - th[2] <= p.bumper * 0.95 || p.bumper < 0.5, `${tag}: taper too abrupt (${th.join(', ')})`);
+    if (!sharp) {
+      ok(th[0] >= th[1] - 1e-9 && th[1] >= th[2] - 1e-9, `${tag}: taper not monotonic (${th.join(', ')})`);
+      ok(th[0] - th[2] <= p.bumper * 0.95 || p.bumper < 0.5, `${tag}: taper too abrupt (${th.join(', ')})`);
+    }
     // hollow
     const bi = model.dims.bumper;
     const info2 = buildInfo(model);
@@ -331,7 +357,7 @@ function check(name, params) {
     rim.delete(); allowed.delete();
     ok(hit(rimOnly) < 0.01, `${tag}: pattern removed material in the back rim`);
     // side keep-outs: buttons, ports, corners (taper reach)
-    const bumpReach = p.bumper > 0 ? Math.min(9, 3 + 2 * p.bumper) : 0;
+    const bumpReach = p.bumper <= 0 ? 0 : p.bumperEdge === 'sharp' ? 0.5 + p.bumper * (1 / Math.tan((p.bumperEdgeAngle * Math.PI) / 180)) + 0.5 : Math.min(9, 3 + 2 * p.bumper);
     const wallBox = (face, ua, ub, za, zb) => {
       const reach = d.sideOut + p.bumper + 1.5;
       if (face === 'left') return box(-W / 2 - reach, -W / 2 + 0.2, ua, ub, za, zb);
@@ -450,22 +476,22 @@ console.log(`slowest build ${Math.round(worst)} ms`);
   ok(url.includes('model=iphone-xr') && url.includes('wall=2') && url.includes('buttons=cover') && back.params.wall === 2 && back.params.model === 'iphone-xr', `share url roundtrip (${url})`);
   ok(buildShareUrl(sanitize({}), 'https://x/p/') === 'https://x/p/?model=iphone-12-mini', 'default share url only has the model');
   // new params: URL, share link, old cameraRing param, sanitize
-  const u2 = parseUrl('?bumper=2&bumperAngle=40&bumperStyle=hollow&backPattern=hex&backPatternMode=through&sidePattern=Chevrons&protectCamera=0&cameraRing=2&backPattern2=1', '');
-  ok(u2.params.bumperAngle === 40 && u2.params.bumperStyle === 'hollow' && u2.params.backPattern === 'hex' && u2.params.sidePattern === 'chevrons' && u2.params.protectCamera === false, 'parseUrl new params');
+  const u2 = parseUrl('?bumper=2&bumperAngle=40&bumperEdge=sharp&bumperEdgeAngle=85&bumperStyle=hollow&backPattern=hex&backPatternMode=through&sidePattern=Chevrons&protectCamera=0&cameraRing=2&backPattern2=1', '');
+  ok(u2.params.bumperEdge === 'sharp' && u2.params.bumperEdgeAngle === 85 && u2.params.bumperAngle === 40 && u2.params.bumperStyle === 'hollow' && u2.params.backPattern === 'hex' && u2.params.sidePattern === 'chevrons' && u2.params.protectCamera === false, 'parseUrl new params');
   ok(u2.ignored.length === 2 && u2.ignored.some((m) => /cameraRing/.test(m)), `cameraRing is ignored with a notice (${u2.ignored.join(' | ')})`);
   const s2 = sanitize({ bumperAngle: 1, bumperStyle: 'bogus', backPattern: 'honeycomb', sidePatternMode: 'ENGRAVED', protectCamera: 'off', cameraRing: 3, back: 9 });
   ok(s2.bumperAngle === 5 && s2.bumperStyle === 'solid' && s2.backPattern === 'hex' && s2.sidePatternMode === 'relief' && s2.protectCamera === false && !('cameraRing' in s2) && s2.back === 4, 'sanitize new params');
-  const url2 = buildShareUrl(sanitize({ bumper: 2, bumperAngle: 40, bumperStyle: 'hollow', backPattern: 'hex', protectCamera: false }), 'https://x/p/');
+  const url2 = buildShareUrl(sanitize({ bumper: 2, bumperAngle: 40, bumperStyle: 'hollow', bumperEdge: 'sharp', bumperEdgeAngle: 85, backPattern: 'hex', protectCamera: false }), 'https://x/p/');
   const rt = resolveConfig(sanitize({}), parseUrl(url2.slice(url2.indexOf('?')), '')).params;
-  ok(url2.includes('bumperAngle=40') && url2.includes('bumperStyle=hollow') && url2.includes('backPattern=hex') && url2.includes('protectCamera=0') && rt.bumperStyle === 'hollow' && rt.protectCamera === false && rt.bumperAngle === 40, `share url new params (${url2})`);
+  ok(url2.includes('bumperAngle=40') && url2.includes('bumperStyle=hollow') && url2.includes('bumperEdge=sharp') && url2.includes('bumperEdgeAngle=85') && rt.bumperEdge === 'sharp' && rt.bumperEdgeAngle === 85 && url2.includes('backPattern=hex') && url2.includes('protectCamera=0') && rt.bumperStyle === 'hollow' && rt.protectCamera === false && rt.bumperAngle === 40, `share url new params (${url2})`);
   const bad2 = resolveConfig(sanitize({}), parseUrl('?backPattern=zigzag&bumperAngle=500', ''));
   ok(bad2.ignored.length === 1 && bad2.params.bumperAngle === 90 && bad2.clamped.length === 1, 'invalid enum ignored, angle clamped');
   const sc = buildSchema();
-  ok(sc.enum.backPattern.values.includes('waves') && sc.enum.sidePattern.values.includes('chevrons') && sc.enum.bumperStyle.default === 'solid' && sc.boolean.protectCamera.default === true && sc.numeric.bumperAngle.max === 90, 'schema new params');
+  ok(sc.enum.backPattern.values.includes('waves') && sc.enum.sidePattern.values.includes('chevrons') && sc.enum.bumperStyle.default === 'solid' && sc.enum.bumperEdge.default === 'smooth' && sc.numeric.bumperEdgeAngle.min === 30 && sc.numeric.bumperEdgeAngle.default === 80 && sanitize({ bumperEdge: 'Square', bumperEdgeAngle: 5 }).bumperEdge === 'sharp' && sanitize({ bumperEdgeAngle: 5 }).bumperEdgeAngle === 30 && sc.boolean.protectCamera.default === true && sc.numeric.bumperAngle.max === 90, 'schema new params');
   ok(sc.numeric.wall.min === 1 && sc.enum.model.values.length === PHONE_IDS.length && sc.enum.buttons.values.includes('cover'), 'schema');
   const prompt = phoneCasePrompt(sanitize({ model: 'iphone-xr' }), 'https://gaggioaxel.github.io/3d-print-hub/phone-case/');
   ok(prompt.includes('iphone-12-mini') && prompt.includes('buttons') && prompt.includes('wall') && /TPU/.test(prompt), 'prompt content');
-  ok(['bumperAngle', 'bumperStyle', 'bumperShell', 'backPattern', 'backPatternMode', 'sidePattern', 'sidePatternSpacing', 'protectCamera', 'cameraRecess', 'patternMargin'].every((k) => prompt.includes(`- ${k}:`)) && !/cameraRing/.test(prompt) && /bumperAngle=40&bumperStyle=hollow&backPattern=hex/.test(prompt), 'prompt lists the new params and an example');
+  ok(['bumperAngle', 'bumperEdge', 'bumperEdgeAngle', 'bumperStyle', 'bumperShell', 'backPattern', 'backPatternMode', 'sidePattern', 'sidePatternSpacing', 'protectCamera', 'cameraRecess', 'patternMargin'].every((k) => prompt.includes(`- ${k}:`)) && !/cameraRing/.test(prompt) && /bumperAngle=40&bumperStyle=hollow&backPattern=hex/.test(prompt), 'prompt lists the new params and an example');
 }
 
 console.log(`${checks} checks, ${failures} failed, ${((performance.now() - t00) / 1000).toFixed(1)} s`);

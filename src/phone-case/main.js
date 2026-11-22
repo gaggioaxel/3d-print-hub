@@ -51,8 +51,8 @@ const GROUPS = [
   },
   {
     title: 'Corner bumpers',
-    items: [['bumper', 'Corner bumpers: thickness'], ['bumperAngle', 'Corner coverage (°)'], { select: 'bumperStyle', label: 'Bumper style' }, ['bumperShell', 'Hollow bumper shell']],
-    hint: 'Hollow bumpers have a closed air pocket: softer and better at absorbing impacts, best in TPU. They fall back to solid when too thin.',
+    items: [['bumper', 'Corner bumpers: thickness'], ['bumperAngle', 'Corner coverage (°)'], { radio: 'bumperEdge', label: 'Ends', options: [['smooth', 'Smooth'], ['sharp', 'Sharp']] }, ['bumperEdgeAngle', 'Sharp end angle to the wall (°)'], { select: 'bumperStyle', label: 'Bumper style' }, ['bumperShell', 'Hollow bumper shell']],
+    hint: 'Smooth ends fade into the wall over a long ramp; sharp ends stop with a short shoulder (90° = square step), keeping the reinforcement on the corner. Hollow bumpers have a closed air pocket: softer and better at absorbing impacts, best in TPU. They fall back to solid when too thin.',
   },
   {
     title: 'Back pattern',
@@ -95,6 +95,26 @@ function buildPanel() {
       sec.append(box);
     }
     for (const item of g.items) {
+      if (item.radio) {
+        const key = item.radio;
+        const box = document.createElement('div');
+        box.setAttribute('role', 'radiogroup');
+        box.setAttribute('aria-label', g.title + ': ' + item.label);
+        box.style.cssText = 'display:flex;gap:16px;align-items:center;margin-bottom:10px';
+        box.append(Object.assign(document.createElement('span'), { textContent: item.label }));
+        inputs[key] = { radios: [], field: box };
+        for (const [value, label] of item.options) {
+          const lab = document.createElement('label');
+          lab.className = 'toggle';
+          const rb = Object.assign(document.createElement('input'), { type: 'radio', name: key, value, checked: params[key] === value });
+          rb.addEventListener('change', () => { if (rb.checked) { params[key] = value; changed(); } });
+          lab.append(rb, label);
+          box.append(lab);
+          inputs[key].radios.push(rb);
+        }
+        sec.append(box);
+        continue;
+      }
       if (item.check) {
         const lab = document.createElement('label');
         lab.className = 'toggle';
@@ -162,7 +182,8 @@ function refreshPanel() {
   }
   const off = (key, flag) => inputs[key].field.classList.toggle('disabled', !!flag);
   off('cameraRecess', !params.protectCamera);
-  off('bumperAngle', !params.bumper); off('bumperStyle', !params.bumper);
+  off('bumperAngle', !params.bumper); off('bumperStyle', !params.bumper); off('bumperEdge', !params.bumper);
+  off('bumperEdgeAngle', !params.bumper || params.bumperEdge !== 'sharp');
   off('bumperShell', !params.bumper || params.bumperStyle !== 'hollow');
   const bp = params.backPattern === 'none';
   for (const k of ['backPatternMode', 'backPatternSize', 'backPatternWeb', 'patternMargin']) off(k, bp);
@@ -296,7 +317,7 @@ function rebuild() {
     ['Back', `${fmt(d.back)} mm effective${d.backRaised ? ` (raised from ${fmt(d.backRequested)})` : ''}`],
     ['Camera', lastInfo.camera.summary],
     ...(lastInfo.patterns.back || lastInfo.patterns.sides ? [['Patterns', [lastInfo.patterns.back && `back ${lastInfo.patterns.back.pattern}: ${lastInfo.patterns.back.cells} cells`, lastInfo.patterns.sides && `sides ${lastInfo.patterns.sides.pattern}: ${lastInfo.patterns.sides.elements} elements`, `~${fmt(lastInfo.patterns.estimatedMaterialSaved.cm3 * 1.21)} g saved (TPU)`].filter(Boolean).join('<br>')]] : []),
-    ...(lastInfo.bumpers ? [['Bumpers', `${lastInfo.bumpers.thickness} mm, ${lastInfo.bumpers.coverageDeg}°, ${lastInfo.bumpers.style}`]] : []),
+    ...(lastInfo.bumpers ? [['Bumpers', `${lastInfo.bumpers.thickness} mm, ${lastInfo.bumpers.coverageDeg}°, ${lastInfo.bumpers.style}, ${lastInfo.bumpers.edge === 'sharp' ? `sharp ends ${lastInfo.bumpers.edgeAngleDeg}°` : 'smooth ends'}`]] : []),
     ['Compute', `${Math.round(performance.now() - t0)} ms`],
   ].map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('');
   $('phoneNote').textContent = `Case outside ${fmt(d.outer.width)} × ${fmt(d.outer.height)} × ${fmt(d.outer.thickness)} mm, ~${Math.round(g.tpu)} g in TPU.`;

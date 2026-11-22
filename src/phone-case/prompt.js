@@ -24,7 +24,7 @@ export function phoneParamLines() {
 
 export function phoneSummary(p) {
   const ph = PHONES[p.model];
-  return `${ph.name}, wall ${p.wall}, back ${p.back}, clearance ${p.clearance}, lip ${p.lip}, buttons ${p.buttons}${p.protectCamera ? `, camera protected (recess ${p.cameraRecess})` : ', camera not protected'}${p.bumper ? `, corner bumpers ${p.bumper} over ${p.bumperAngle} deg (${p.bumperStyle})` : ''}${p.backPattern !== 'none' ? `, back pattern ${p.backPattern} (${p.backPatternMode})` : ''}${p.sidePattern !== 'none' ? `, side pattern ${p.sidePattern} (${p.sidePatternMode})` : ''} (mm)`;
+  return `${ph.name}, wall ${p.wall}, back ${p.back}, clearance ${p.clearance}, lip ${p.lip}, buttons ${p.buttons}${p.protectCamera ? `, camera protected (recess ${p.cameraRecess})` : ', camera not protected'}${p.bumper ? `, corner bumpers ${p.bumper} over ${p.bumperAngle} deg (${p.bumperStyle}, ${p.bumperEdge === 'sharp' ? `sharp ends at ${p.bumperEdgeAngle} deg` : 'smooth ends'})` : ''}${p.backPattern !== 'none' ? `, back pattern ${p.backPattern} (${p.backPatternMode})` : ''}${p.sidePattern !== 'none' ? `, side pattern ${p.sidePattern} (${p.sidePatternMode})` : ''} (mm)`;
 }
 
 export function phoneCasePrompt(p, baseUrl = PHONE_CASE_URL) {
@@ -42,7 +42,7 @@ export function phoneCasePrompt(p, baseUrl = PHONE_CASE_URL) {
     ...phoneParamLines(),
     'Examples:',
     ex('model=iphone-12-mini&wall=1.6&back=1.4&lip=1.2&buttons=cover'),
-    ex('model=iphone-xr&wall=2&bumper=1.5&buttons=cutout'),
+    ex('model=iphone-xr&wall=2&bumper=1.5&bumperEdge=sharp&bumperEdgeAngle=85&buttons=cutout'),
     ex('model=iphone-12-mini&bumper=2.5&bumperAngle=40&bumperStyle=hollow&backPattern=hex&backPatternMode=through&backPatternSize=6&sidePattern=chevrons&sidePatternMode=relief'),
     ex('model=iphone-12-mini&back=1.8&cameraMargin=1.5&clearance=0.4'),
     '',

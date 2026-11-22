@@ -28,6 +28,8 @@ export const DEFAULTS = {
   bumper: 0, // extra thickness at the four corners
   bumperAngle: 90, // angular sweep (degrees) of each corner arc that gets the extra thickness
   bumperStyle: 'solid', // 'solid' | 'hollow' (enclosed air pocket, softer, TPU)
+  bumperEdge: 'smooth', // 'smooth' (long taper into the wall) | 'sharp' (short shoulder)
+  bumperEdgeAngle: 80, // sharp ends: angle (degrees) between the end face and the side wall in top view (90 = square step)
   bumperShell: 1.0, // hollow bumpers: material left around the pocket
   backPattern: 'none',
   backPatternMode: 'through', // 'through' | 'relief'
@@ -52,6 +54,7 @@ export const LIMITS = {
   buttonMargin: [0.2, 1.5, 0.1],
   bumper: [0, 3, 0.1],
   bumperAngle: [5, 90, 5],
+  bumperEdgeAngle: [30, 90, 5],
   bumperShell: [0.8, 2, 0.1],
   backPatternDepth: [0.2, 1.5, 0.1],
   backPatternSize: [3, 20, 0.5],
@@ -62,13 +65,15 @@ export const LIMITS = {
   sidePatternSpacing: [1.2, 8, 0.1],
 };
 
-export const UNITS = { bumperAngle: 'deg' };
+export const UNITS = { bumperAngle: 'deg', bumperEdgeAngle: 'deg' };
 export const BUTTON_STYLES = ['cutout', 'cover'];
 export const BUMPER_STYLES = ['solid', 'hollow'];
+export const BUMPER_EDGES = ['smooth', 'sharp'];
 // Enum params: key -> allowed values (first = canonical). Aliases are matched in normalizeEnum.
 export const ENUMS = {
   buttons: BUTTON_STYLES,
   bumperStyle: BUMPER_STYLES,
+  bumperEdge: BUMPER_EDGES,
   backPattern: BACK_PATTERNS,
   backPatternMode: PATTERN_MODES,
   sidePattern: SIDE_PATTERNS,
@@ -82,6 +87,7 @@ const LIP_BAND = 0.4; // minimum straight band of the lip above the chamfer
 const TOP_ROUND = 0.6; // rounding of the outer top edge
 const MIN_BACK_LEFT = 0.6; // relief never leaves less than this of the back plate
 const MIN_SIDE_LEFT = 0.6; // ... or of the side wall
+const SHARP_ROUND = 0.5; // chamfer on the outer edge of a sharp bumper shoulder
 const MIN_HOLLOW_CLEAR = 0.8; // hollow bumper: smallest pocket cross-section width
 const COVER_WALL = 0.8; // flexible membrane over covered buttons
 const COVER_POCKET = 0.4; // pocket margin around a covered button
@@ -104,6 +110,7 @@ export function normalizeButtons(v) {
 }
 const ENUM_ALIASES = {
   bumperStyle: { soft: 'hollow', air: 'hollow', filled: 'solid', full: 'solid' },
+  bumperEdge: { square: 'sharp', step: 'sharp', hard: 'sharp', round: 'smooth', rounded: 'smooth', taper: 'smooth', tapered: 'smooth' },
   backPattern: { off: 'none', hexagon: 'hex', hexagons: 'hex', honeycomb: 'hex', circle: 'circles', dots: 'circles', diamond: 'diamonds', square: 'squares', triangle: 'triangles', line: 'lines', stripes: 'lines', wave: 'waves' },
   sidePattern: { off: 'none', rib: 'ribs', slot: 'slots', dot: 'dots', chevron: 'chevrons', wave: 'waves' },
   backPatternMode: { hole: 'through', holes: 'through', cut: 'through', engrave: 'relief', engraved: 'relief' },
@@ -145,6 +152,16 @@ export function sanitize(p = {}) {
   for (const k of Object.keys(ENUMS)) out[k] = normalizeEnum(k, q[k]) ?? DEFAULTS[k];
   for (const k of BOOLS) out[k] = normalizeBool(q[k]) ?? DEFAULTS[k];
   return out;
+}
+
+// Sharp bumper ends: chamfer f on the outer edge, then the end face at `bumperEdgeAngle` to the side wall.
+// Returns the plan lengths along the outline (mm) past the fully thickened sweep.
+export function sharpEnd(p) {
+  const b = p.bumper;
+  const f = Math.min(SHARP_ROUND, 0.3 * b);
+  const cot = 1 / Math.tan((p.bumperEdgeAngle * Math.PI) / 180);
+  const L = (b - f) * Math.max(cot, 0);
+  return { f, L, extent: f + L };
 }
 
 // ---------- Derived sizes (no WASM) ----------
@@ -281,13 +298,26 @@ export function buildModel(wasm, params) {
     const half = (p.bumperAngle / 2) * (Math.PI / 180);
     const taper = Math.min(9, 3 + 2 * p.bumper);
     const vFlat = rho * half;
+    const sharp = p.bumperEdge === 'sharp';
+    const se = sharpEnd(p);
     const path = []; // [v, weight]
     const nFlat = Math.max(1, Math.ceil(p.bumperAngle / 12));
     for (let i = 0; i <= nFlat; i++) path.push([-vFlat + (2 * vFlat * i) / nFlat, 1]);
-    for (let j = 1; j <= 7; j++) {
-      const x = j / 7, w = 1 - (3 * x * x - 2 * x * x * x);
-      path.unshift([-(vFlat + taper * x), w]);
-      path.push([vFlat + taper * x, w]);
+    if (sharp) {
+      // Short shoulder: a small 45 degree chamfer on the outer edge, then the end face (vertical, no supports) turning
+      // back to the wall at `bumperEdgeAngle`. The convex hull of the stations gives the straight faces.
+      const ends = [[se.f, 1 - se.f / p.bumper], [se.extent, 0]];
+      if (se.f < 0.05) ends.shift();
+      for (const [dv, w] of ends) {
+        path.unshift([-(vFlat + dv), w]);
+        path.push([vFlat + dv, w]);
+      }
+    } else {
+      for (let j = 1; j <= 7; j++) {
+        const x = j / 7, w = 1 - (3 * x * x - 2 * x * x * x);
+        path.unshift([-(vFlat + taper * x), w]);
+        path.push([vFlat + taper * x, w]);
+      }
     }
     const cx = W / 2 - r, cy = H / 2 - r;
     const pads = [];
@@ -315,19 +345,26 @@ export function buildModel(wasm, params) {
       const sh = p.bumperShell;
       const rIn = r + c + sh, rOut = r + sideOut + p.bumper - sh;
       const wPocket = rOut - rIn;
-      const arcLen = rho * 2 * half;
+      // Sharp ends: the end face stands about f (chamfer) past the sweep at the pocket's outer tip; the pocket stops so
+      // that `shell` mm of material (measured across the face) remain beyond its end.
+      let pocketDeg = p.bumperAngle;
+      if (sharp) {
+        const sinA = Math.sin((p.bumperEdgeAngle * Math.PI) / 180);
+        pocketDeg = Math.min(p.bumperAngle, p.bumperAngle + 2 * ((se.f - sh / sinA) / rho) * (180 / Math.PI));
+      }
+      const arcLen = rho * pocketDeg * (Math.PI / 180);
       const minThick = 2 * sh + MIN_HOLLOW_CLEAR - wall;
       if (wPocket < MIN_HOLLOW_CLEAR) {
         bumperInfo.notes.push(`Hollow bumpers need wall + bumper thickness of at least ${round2(2 * sh + MIN_HOLLOW_CLEAR)} mm with a ${sh} mm shell (bumper at least ${round2(Math.max(minThick, 0.1))} mm with this wall): built solid instead.`);
       } else if (arcLen < Math.max(2.5, wPocket)) {
-        bumperInfo.notes.push(`Corner coverage ${p.bumperAngle} deg is too small for a hollow bumper (the pocket needs about ${Math.ceil((Math.max(2.5, wPocket) / rho) * (180 / Math.PI))} deg of arc): built solid instead.`);
+        bumperInfo.notes.push(`Corner coverage ${p.bumperAngle} deg is too small for a hollow bumper (the pocket needs about ${Math.ceil((Math.max(2.5, wPocket) / rho) * (180 / Math.PI))} deg of arc${sharp ? `, and sharp ends take ${round2(p.bumperAngle - pocketDeg)} deg of it` : ''}): built solid instead.`);
       } else {
         const hwp = wPocket / 2;
         const zm = Math.max(D / 2, e + hwp + 0.3);
         const rm = (rIn + rOut) / 2;
         const prof = T(new CrossSection([[[rIn, zm], [rm, zm - hwp], [rOut, zm], [rm, zm + hwp]]], 'NonZero'));
-        const sweep = T(Manifold.revolve(prof, 96, p.bumperAngle));
-        const base0 = T(sweep.rotate([0, 0, 45 - p.bumperAngle / 2]));
+        const sweep = T(Manifold.revolve(prof, 96, pocketDeg));
+        const base0 = T(sweep.rotate([0, 0, 45 - pocketDeg / 2]));
         for (let q = 0; q < 4; q++) {
           const sx = q === 0 || q === 3 ? 1 : -1, sy = q < 2 ? 1 : -1;
           // quadrant q: mirror the (+,+) pocket
@@ -337,7 +374,7 @@ export function buildModel(wasm, params) {
           pockets.push(T(m.translate([sx * cx, sy * cy, 0])));
         }
         bumperInfo.style = 'hollow';
-        bumperInfo.geom = { rIn, rOut, zm, hwp, shell: sh, arcDeg: p.bumperAngle };
+        bumperInfo.geom = { rIn, rOut, zm, hwp, shell: sh, arcDeg: pocketDeg };
       }
     }
   }
@@ -442,7 +479,7 @@ export function buildModel(wasm, params) {
   if (p.sidePattern !== 'none') {
     const through = p.sidePatternMode === 'through';
     const pm = p.patternMargin;
-    const bumpReach = p.bumper > 0 ? Math.min(9, 3 + 2 * p.bumper) : 0;
+    const bumpReach = p.bumper <= 0 ? 0 : p.bumperEdge === 'sharp' ? sharpEnd(p).extent + 0.5 : Math.min(9, 3 + 2 * p.bumper);
     const z0 = through ? e + 0.4 : e + 0.8, z1 = through ? D - e - 0.3 : zTop - TOP_ROUND - 0.8;
     let depth = wall;
     if (!through) {
