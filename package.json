@@ -1,0 +1,28 @@
+{
+  "name": "hinged-box-generator",
+  "version": "1.0.0",
+  "description": "Parametric 3D-printable box with a print-in-place hinge, snap latch and compartment insert, in the browser.",
+  "scripts": {
+    "test": "node test.mjs",
+    "build": "node build.mjs",
+    "cli": "node cli.mjs"
+  },
+  "keywords": [
+    "3d-printing",
+    "parametric",
+    "box",
+    "hinge",
+    "stl",
+    "manifold",
+    "three.js"
+  ],
+  "author": "",
+  "type": "module",
+  "dependencies": {
+    "esbuild": "^0.24.0",
+    "manifold-3d": "^3.0.1",
+    "three": "^0.170.0"
+  },
+  "private": true,
+  "license": "MIT"
+}

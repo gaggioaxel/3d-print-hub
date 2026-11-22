@@ -1,0 +1,113 @@
+# Hinged Box Generator
+
+A web page that generates a 3D-printable box: hinge with exactly 4 joints (print-in-place or snap-on
+clip, no hardware), snap latch, and a separate insert with compartments. Everything runs in the browser; the user downloads STL files.
+Page: https://gaggioaxel.github.io/hinged-box-generator/
+
+## 1. Give someone a box: build a link (no browser needed)
+
+Write a URL like this and hand it to the user. It opens the configured box, ready to download:
+
+  https://gaggioaxel.github.io/hinged-box-generator/?width=120&depth=80&height=40&wave=0&latch=1&rows=3,2,1
+
+All parameters are optional (missing = default). Values out of range are clamped; unknown or invalid
+parameters are ignored (the page shows a small notice). All sizes are millimetres.
+
+### Parameters
+
+| name | meaning | min..max | default |
+|------|---------|----------|---------|
+| width | outer width (X) | 40..300 | 100 |
+| depth | outer depth (Y), hinge not included | 40..300 | 100 |
+| height | outer height, lid closed (Z) | 16..150 | 30 |
+| thickness | wall thickness | 1.2..4 | 2 |
+| radius | vertical corner radius | 1..30 | 6 |
+| fillet | edge fillet (lid top, base bottom) | 0..5 | 2 |
+| wave | wavy wall texture (0/1) | 0 or 1 | 1 |
+| waveAmp | wave depth (if wave=1) | 0.3..1.5 | 0.8 |
+| wavePeriod | wave pitch (if wave=1) | 3..15 | 6 |
+| hinge | hinge type: `print-in-place` (printed assembled, default) or `snap` (clip hinge: base and lid printed apart, pushed together; also accepts `pip`, `clip`) | print-in-place or snap | print-in-place |
+| latch | snap latch on the front (0/1) | 0 or 1 | 1 |
+| clearance | hinge and latch clearance (raise if the hinge prints fused) | 0.2..0.6 | 0.35 |
+| insert | make the separate insert with compartments (0/1) | 0 or 1 | 1 |
+| insertWall | insert wall and divider thickness | 0.8..3 | 1.2 |
+| insertGap | insert-to-box clearance | 0.2..1 | 0.4 |
+| rows | compartment layout, see below | list | one centre divider |
+| cols | compartment layout, see below | list | |
+| handle | which divider is the finger-slot handle | N or none | automatic |
+
+### Compartment layout: rows / cols / grid
+
+The insert interior is split with comma-separated counts (each 1..12, at most 12 items).
+Booleans: 1/0 (also true/false).
+
+- `rows=3,2,1`: rows from the BACK (hinge side) to the FRONT (latch side), the number is how many equal
+  columns that row has. Here: back row 3 compartments, middle row 2, front row one open space.
+- `cols=2,3`: columns from LEFT to RIGHT, the number is how many equal rows that column has.
+  Here: left column 2 compartments, right column 3.
+- `grid=3x2`: an even grid, 3 columns x 2 rows, with full-length dividers both ways.
+- `rows=1` (or `cols=1`): a single compartment, no dividers. `rows=2` = one row with 2 compartments side by side, `rows=1,1` = two rows (front/back), `cols=4` = four columns.
+- `handle=1`: the first full-length divider (counted from the back for rows, from the left for cols; for grid,
+  row boundaries back to front come first, then column boundaries left to right) becomes
+  the handle: a taller divider with a finger slot to lift the insert out. `handle=none`: no handle.
+  Default: the full-length divider nearest the middle becomes the handle, when there is one.
+  Without rows/cols the default layout is one central divider that is the handle.
+- Use only one of rows / cols / grid; if several are given, the first one in the URL wins.
+
+Examples:
+- Small pill box, no insert: `?width=70&depth=45&height=20&insert=0`
+- Tool box, 4 columns: `?width=200&depth=100&height=50&cols=4&handle=none`
+- Snap-on clip hinge (base and lid printed separately): `?width=120&depth=80&height=40&hinge=snap`
+- Even 3x2 grid: `?width=150&depth=100&height=40&grid=3x2`
+- Your own example, 3+2+1 compartments: `?width=150&depth=100&height=40&rows=3,2,1`
+
+### Exact or advanced configs
+
+`#config=<base64url(JSON)>` or `?config=<URL-encoded JSON>` takes a full params object, including `walls`
+(arbitrary divider segments; format in section 2 schema()). Individual query params override config.
+Example (URL-encoded JSON):
+  ?config=%7B%22width%22%3A120%2C%22walls%22%3A%5B%7B%22axis%22%3A%22X%22%2C%22f%22%3A0.5%2C%22a%22%3A0%2C%22b%22%3A1%7D%5D%7D
+URL params take precedence over the user's saved settings. The page's "Copy link" button produces the
+short form above whenever the layout can be written with rows, cols or grid, and #config otherwise.
+
+## 2. Browser API (if you can run JavaScript in the page, e.g. Playwright or the console)
+
+`window.hingedBox` (wait for `await hingedBox.ready` first):
+
+- `version`, `ready` (Promise)
+- `getParams()` -> copy of the current params; `setParams(partial, {replace=false})` -> Promise<info>
+  (merges, clamps, updates UI and rebuilds immediately); `reset()` -> Promise<info>
+- `getInfo()` -> JSON: outer, boxInside, insert (size, interior, compartmentDepth), compartments (clear
+  width/depth/height in mm, fractions and mm positions), dividers (handle slot length/position, or
+  "no room"), hinge, parts (volumeCm3, grams for PLA 1.24 g/cm3), files, warnings
+- `schema()` -> limits/defaults and the `walls` format
+  (`{axis:'X'|'Y', f, a, b, handle?:{c,len}}`, 0..1 fractions of the insert interior; 'X' = vertical divider
+  at x=f spanning y a..b; 'Y' = horizontal at y=f spanning x a..b; front = y 0, back/hinge = y 1)
+- `getSTL('box'|'insert', {format:'arraybuffer'|'base64'})`, `download('box'|'insert')`
+  (box = print pose: print-in-place = base + lid opened 180 degrees; snap = base and the upside-down lid side by side;
+  insert lies on the bed). `setParams({hinge:'snap'})` switches the hinge type; getInfo().hinge has type, joints (4, fewer on
+  narrow boxes) and sizes, getInfo().printing has the print instructions
+- `setOpen(deg)` preview lid angle 0..180
+- `splitCompartment(xFrac, yFrac, 'columns'|'rows', n)`, `setGrid(cols, rows)` -> Promise<info>
+- event `hingedbox:change` on `window` after every rebuild, `detail` = info
+
+```js
+// Playwright
+await page.goto('https://gaggioaxel.github.io/hinged-box-generator/');
+const info = await page.evaluate(async () => {
+  await hingedBox.ready;
+  return hingedBox.setParams({ width: 120, depth: 80, height: 40, wave: false });
+});
+const b64 = await page.evaluate(() => hingedBox.getSTL('box', { format: 'base64' }));
+require('fs').writeFileSync('box.stl', Buffer.from(b64, 'base64'));
+```
+
+## 3. Command line (Node, from a clone of the repository; `npm install` first)
+
+  node cli.mjs --width 120 --depth 80 --height 40 --rows 3,2,1 --out out/
+  node cli.mjs --config config.json --json      # only print the info JSON
+  node cli.mjs --help
+
+Flags are the same names as the URL params (`--wave`/`--no-wave`, `--rows 3,2,1`, ...). It writes
+`hinged-box_WxDxH.stl` (`--hinge snap` for the clip hinge) and `hinged-box_WxDxH_insert.stl` and prints the same info JSON as getInfo()
+(plus `url`, the shareable link, and `written`).
