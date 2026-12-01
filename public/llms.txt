@@ -151,24 +151,25 @@ Material: TPU 95A recommended. The lip has to flex over the phone, so rigid PLA/
 All parameters are optional (missing = default). Values out of range are clamped; unknown or invalid
 parameters are ignored (the page shows a small notice). All sizes are millimetres.
 
-Supported models (`model=`): `iphone-12-mini` (iPhone 12 mini, MagSafe), `iphone-xr` (iPhone XR). Short forms like `xr` or `12mini` are accepted.
+Supported models (`model=`): `iphone-12-mini` (iPhone 12 mini, MagSafe), `iphone-xr` (iPhone XR), `iphone-14-pro` (iPhone 14 Pro, MagSafe). Short forms like `xr`, `12mini` or `14pro` are accepted.
 More phones are added as entries in `src/phone-case/phones.js`.
 
 #### Parameters
 
 | name | meaning | min..max | default |
 |------|---------|----------|---------|
-| model | phone model id | iphone-12-mini or iphone-xr | iphone-12-mini |
+| model | phone model id | iphone-12-mini, iphone-xr or iphone-14-pro | iphone-12-mini |
 | wall | side wall thickness | 1..3 | 1.6 |
 | back | back plate thickness (flat). With protectCamera on the effective back is raised to cameraTop - clearance + cameraRecess if that is more (12 mini: MagSafe allows 2.1 or less; the page warns above) | 0.8..4 | 1.4 |
 | clearance | gap between phone and case on every side (TPU 0.2-0.3, rigid 0.4+) | 0.1..1 | 0.3 |
 | lip | lip top height above the glass (raised automatically if too low for the support-free chamfer; never covers the glass) | 0.6..3 | 1.2 |
 | topRound | rounding of the two top edges of the lip: the outer one, and the one facing the screen (an elliptic slope that keeps the lip height and the hook) | 0..2 | 1 |
 | cameraMargin | camera opening margin around the camera plateau | 0.3..2 | 1 |
-| protectCamera | 1/0: thicken the whole back (still flat, prints back-down without supports) so the highest point of the camera (lens glass on the 12 mini 1.51 mm, turret on the XR 1.56 mm) ends up cameraRecess below the outer back face | 1 or 0 | 1 |
-| cameraRecess | how far the camera sits below the outer back face (protectCamera). On the 12 mini a deeper recess can push the back over 2.1 mm and weaken MagSafe: your choice | 0..1.5 | 0.4 |
+| protectCamera | 1/0: thicken the whole back (still flat, prints back-down without supports) so the highest point of the camera (lens glass on the 12 mini 1.51 mm, turret on the XR 1.56 mm, lens glass on the 14 Pro 4.18 mm: there the back becomes about 4.3 mm) ends up cameraRecess below the outer back face | 1 or 0 | 1 |
+| cameraRecess | how far the camera sits below the outer back face (protectCamera). On the 12 mini a deeper recess can push the back over 2.1 mm and weaken MagSafe; on the 14 Pro the protected back is always over 2.1 mm: your choice | 0..1.5 | 0.4 |
 | buttons | `cover` (the case wall rests just above volume and side buttons, with a bump, and they are pressed through it; for TPU; the silent switch is always cut out) or `cutout` (open slots; the buttons stay recessed in the wall, hard to press) | cover or cutout | cover |
 | buttonGap | covers: air between the top of each button and the inside of the cover (0 = touching) | 0..1 | 0.1 |
+| switchMargin | ring/silent switch opening (always cut, also with covers): how far it reaches past the switch along the side and across the thickness; larger = easier to flip with a fingertip. Stops 1 mm before the next button opening and 0.4 mm inside the back face and the glass plane (the info JSON says when it was limited) | 0.2..4 | 0.5 |
 | buttonMargin | cutout margin around each button | 0.2..1.5 | 0.5 |
 | portPillars | posts beside the port: width of the two posts that close the bottom opening on each side of the Lightning port, tying the back to the lip; they may cover the two screws and narrow by themselves to stay 0.3 mm from the microphone / speaker holes (0 = open slot) | 0..3 | 3 |
 | portClearance | posts beside the port: free room between the port opening and each post, for the cable plug | 0.5..3 | 2 |

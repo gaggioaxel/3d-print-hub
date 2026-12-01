@@ -59,7 +59,7 @@ const OPTION_LABELS = {
   bumperStyle: { solid: 'Solid (no cushioning)', hollow: 'Hollow: air chamber (absorbs impacts)' },
   backPatternMode: { through: 'Holes through the back', relief: 'Engraved (relief)' },
   sidePatternMode: { through: 'Holes through the wall', relief: 'Engraved (relief)' },
-  backArt: { none: 'None', portrait: 'Portrait (spiky hair)', dog: 'Dog in a bucket hat' },
+  backArt: { none: 'None', portrait: 'Portrait (spiky hair)', dog: 'Dog in a bucket hat', griffin: 'Griffin (Genoa)' },
   backPattern: { none: 'None', hex: 'Hexagons', circles: 'Circles', diamonds: 'Diamonds', squares: 'Squares', triangles: 'Triangles', lines: 'Lines', waves: 'Waves' },
   sidePattern: { none: 'None', ribs: 'Ribs', slots: 'Slots', dots: 'Dots', chevrons: 'Chevrons', waves: 'Waves' },
 };
@@ -84,7 +84,8 @@ const GROUPS = [
   {
     title: 'Side buttons',
     choice: ['buttons', [['cover', 'Covers: the case rests on the button, press through it (TPU)'], ['cutout', 'Cutouts (open slots)']]],
-    items: [['buttonGap', 'Air over the button'], ['buttonMargin', 'Cutout margin']],
+    items: [['buttonGap', 'Air over the button'], ['buttonMargin', 'Cutout margin'], ['switchMargin', 'Silent switch opening']],
+    hint: 'Silent switch opening: how far the opening reaches past the switch, along the side and across the thickness. Make it larger to reach the switch with a fingertip; it stops 1 mm before the volume button and does not cut into the back or the screen lip.',
   },
   {
     title: 'Bottom opening',

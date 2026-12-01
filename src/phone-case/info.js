@@ -29,6 +29,7 @@ export const DESCRIPTIONS = {
   cameraRecess: 'How far the highest point of the camera (lens glass or turret) sits below the outer back face when protectCamera is on',
   buttons: "Side buttons: 'cover' (the case wall rests just above volume and side buttons, buttonGap of air, with a bump to find them; pressed through, for TPU; the silent switch is always cut out) or 'cutout' (open slots; the buttons stay recessed in the wall)",
   buttonMargin: 'Margin of the cutouts around each button',
+  switchMargin: 'Ring/silent switch opening (always cut, also with button covers): how far it reaches past the switch along the side and across the thickness; larger = easier to flip with a fingertip. Clamped 1 mm short of the next button opening and 0.4 mm inside the back face and the glass plane',
   buttonGap: 'Covers: air between the top of each button and the inside of the cover (0 = touching; near zero so a press reaches the button straight away)',
   portPillars: 'Posts beside the port: width of the two posts that close the bottom opening on each side of the Lightning port, tying the back to the lip (they may cover the two screws; narrowed automatically to stay clear of the microphone / speaker holes; 0 = open slot)',
   portClearance: 'Posts beside the port: free room between the port opening and each post, for the cable plug',
@@ -43,8 +44,8 @@ export const DESCRIPTIONS = {
   backPatternDepth: 'Back relief depth (reduced so that at least 0.6 mm of back remains)',
   backPatternSize: 'Back pattern cell size (hole width / diameter / stripe width)',
   backPatternWeb: 'Material between back pattern cells (at least 1.2)',
-  backArt: "Picture engraved on the back as 0.7-1 mm grooves ('none', 'portrait' or 'dog'); prints back-down without supports and replaces the back pattern",
-  artWidth: 'Width of the engraved picture as drawn, before rotating (up to 100; the dog fits the back best at 72)',
+  backArt: "Picture engraved on the back as 0.7-1 mm grooves ('none', 'portrait', 'dog' or 'griffin'); prints back-down without supports and replaces the back pattern",
+  artWidth: 'Width of the engraved picture as drawn, before rotating (up to 100; the dog fits the back best at 72, the griffin at 54)',
   artRotate: "Turn of the engraved picture, counter-clockwise as seen from the back: 'auto' (the picture's own preferred turn: the dog stands head-up along the phone), '0', '90', '180' or '270'",
   artY: 'Vertical shift of the picture from the middle of the area below the camera (+ = up)',
   artDepth: 'Depth of the engraved grooves (reduced so that at least 0.6 mm of back remains)',
@@ -97,6 +98,7 @@ export function buildInfo(model, warnings = []) {
   }
   if (p.bumperStyle === 'hollow' && p.bumper > 0 && d.bumper.notes.length) warn.push(...d.bumper.notes);
   if (p.bumperStyle === 'hollow' && p.bumper === 0) warn.push('Hollow bumpers need a bumper thickness above 0: nothing was changed.');
+  if (d.switchCut?.clamped) warn.push(`Silent switch opening limited to ${r2(d.switchCut.along)} mm along the side and ${r2(d.switchCut.across)} mm across the thickness (asked ${r2(d.switchCut.requested)}): it stops 1 mm before the next button and keeps the back and the screen lip whole.`);
   warn.push(...(d.portPillars?.notes || []));
   warn.push(...(d.grille?.notes || []));
   warn.push(...(d.patterns?.warnings || []));
@@ -110,6 +112,7 @@ export function buildInfo(model, warnings = []) {
     buttons: p.buttons === 'cover'
       ? { style: 'cover', cutouts: ['ring-silent'], covered: ph.buttons.filter((b) => b.name !== 'ring-silent').map((b) => b.name), gapOverButton: Math.min(...(d.covers || []).map((c) => c.gap)), coverThickness: Math.min(...(d.covers || []).map((c) => r2(c.thickness))) }
       : { style: 'cutout', cutouts: ph.buttons.map((b) => b.name), covered: [] },
+    switch: d.switchCut ? { margin: p.switchMargin, alongSide: d.switchCut.along, acrossThickness: d.switchCut.across, length: d.switchCut.length, height: d.switchCut.height, limited: d.switchCut.clamped } : null,
     bottom: ph.bottom.map((b) => b.name),
     grille: d.grille ? { style: d.grille.style, rows: d.grille.rows } : null,
     portPosts: d.portPillars && d.portPillars.width > 0

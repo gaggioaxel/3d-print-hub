@@ -32,6 +32,7 @@ export const DEFAULTS = {
   buttons: 'cover', // 'cover' (wall over the button, pressed through) | 'cutout' (open slot)
   buttonMargin: 0.5, // cutout margin around each button
   buttonGap: 0.1, // covers: air between the top of the button and the inside of the cover (near zero = direct press)
+  switchMargin: 0.5, // ring/silent switch: how far its opening extends past the switch, along the side and across the thickness
   portPillars: 3, // width of the two posts that close the bottom opening either side of the port (0 = open slot)
   portClearance: 2, // free room between the port opening and each post, for cable plugs
   grille: 'holes', // speaker / mic: 'holes' = one arched opening per hole, posts in between (no long bridge to sag) | 'slot'
@@ -72,6 +73,7 @@ export const LIMITS = {
   cameraRecess: [0, 1.5, 0.1],
   buttonMargin: [0.2, 1.5, 0.1],
   buttonGap: [0, 1, 0.05],
+  switchMargin: [0.2, 4, 0.1],
   portPillars: [0, 3, 0.1],
   portClearance: [0.5, 3, 0.1],
   bumper: [0, 6, 0.1],
@@ -120,6 +122,7 @@ const COVER_MIN = 0.5; // thinnest wall left over a covered button
 const COVER_POCKET = 0.3; // pocket margin around a covered button (along it and across the thickness)
 const BUMP = 0.5; // height of the button bump on a cover
 const MIN_WEB = 1.0; // minimum material between adjacent openings (closer ones are merged)
+const SWITCH_Z_KEEP = 0.4; // the switch opening stays this far above the back face and below the glass
 const ART_LINE = 0.7, ART_HATCH = 1.0, ART_RIB = 0.8; // engraved artwork: groove width, material between contour and hatching
 const PORT_MARGIN = 0.2; // margin around the Lightning keepout
 const PILLAR_HOLE_GAP = 0.3, PILLAR_MIN = 0.8; // posts beside the port: distance kept from the nearest grille hole, narrowest post built
@@ -436,6 +439,36 @@ export function coverGeometry(d, protrusion, gap = DEFAULTS.buttonGap) {
   const tooThin = inner > outerFace - COVER_MIN;
   if (tooThin) inner = outerFace - COVER_MIN;
   return { inner, outer: outerFace, thickness: outerFace - inner, gap: round2(inner - protrusion), tooThin };
+}
+
+// Opening for the ring/silent switch (always cut, also with button covers), in phone coordinates: y from the top
+// edge, z above the back face. It extends switchMargin past the switch along the side and across the thickness, but
+// - along the side it stops MIN_WEB short of the next opening on that side (cover pocket or cutout of a neighbour);
+// - across the thickness it stays SWITCH_Z_KEEP above the back face and below the glass, so the back plate and
+//   the screen lip run on unbroken over it.
+// Returns null when the phone has no switch.
+export function switchOpening(d, p) {
+  const sw = d.ph.buttons.find((b) => b.name === 'ring-silent');
+  if (!sw) return null;
+  const m = p.switchMargin;
+  let lo = sw.y0 - m, hi = sw.y1 + m;
+  let roomBefore = Infinity, roomAfter = Infinity;
+  for (const b of d.ph.buttons) {
+    if (b === sw || b.side !== sw.side) continue;
+    const g = p.buttons === 'cover' ? COVER_POCKET : p.buttonMargin;
+    if (b.y0 >= sw.y1) roomAfter = Math.min(roomAfter, b.y0 - g - MIN_WEB);
+    else if (b.y1 <= sw.y0) roomBefore = Math.max(roomBefore === Infinity ? -Infinity : roomBefore, b.y1 + g + MIN_WEB);
+  }
+  if (roomBefore === Infinity) roomBefore = -Infinity;
+  const yLo = Math.max(lo, roomBefore), yHi = Math.min(hi, roomAfter);
+  const zLo = Math.max(sw.zCenter - sw.zSize / 2 - m, SWITCH_Z_KEEP), zHi = Math.min(sw.zCenter + sw.zSize / 2 + m, d.D - SWITCH_Z_KEEP);
+  const along = Math.min(sw.y0 - yLo, yHi - sw.y1), across = Math.min(sw.zCenter - sw.zSize / 2 - zLo, zHi - sw.zCenter - sw.zSize / 2);
+  return {
+    side: sw.side, y0: yLo, y1: yHi, z0: zLo, z1: zHi, requested: m,
+    along: round2(along), across: round2(across),
+    length: round2(yHi - yLo), height: round2(zHi - zLo),
+    clamped: along < m - 1e-9 || across < m - 1e-9,
+  };
 }
 
 // Groups the openings of one side: ranges closer than MIN_WEB (after margins) are merged into one.
@@ -834,12 +867,19 @@ export function buildModel(wasm, params) {
   // Side buttons.
   const thru = sideOut + p.bumper + 2; // outer extent of a through cut, from the phone side
   const covers = [];
+  const switchCut = switchOpening(d, p);
   for (const side of ['left', 'right']) {
     const sgn = side === 'left' ? -1 : 1;
     const xr = (inner, outer) => (sgn < 0 ? [-W / 2 - outer, -W / 2 - inner] : [W / 2 + inner, W / 2 + outer]);
     const list = ph.buttons.filter((b) => b.side === side);
     const isCover = (b) => p.buttons === 'cover' && b.name !== 'ring-silent';
-    const cutList = list.filter((b) => !isCover(b)), coverList = list.filter(isCover);
+    // The ring/silent switch has its own opening (switchMargin, see switchOpening()); the other cutouts use buttonMargin.
+    const cutList = list.filter((b) => !isCover(b) && b.name !== 'ring-silent'), coverList = list.filter(isCover);
+    if (switchCut && switchCut.side === side) {
+      const sw = switchCut, len = sw.y1 - sw.y0, zs = sw.z1 - sw.z0;
+      const [xa, xb] = xr(-0.3, thru);
+      cuts.push(prismX(H / 2 - (sw.y0 + sw.y1) / 2, (sw.z0 + sw.z1) / 2, len, zs, Math.min(len, zs, 2 * SLOT_R) / 2, xa, xb));
+    }
     for (const g of mergeRanges(cutList, p.buttonMargin)) {
       const len = g.b - g.a, zs = g.zSize + 2 * p.buttonMargin;
       const [xa, xb] = xr(-0.3, thru);
@@ -1068,7 +1108,13 @@ export function buildModel(wasm, params) {
       const keeps = [];
       if (f === 'left' || f === 'right') {
         for (const b of ph.buttons.filter((bb) => bb.side === f)) {
-          const g = Math.max(p.buttons === 'cover' && b.name !== 'ring-silent' ? COVER_POCKET + 0.3 : p.buttonMargin, 0) + pm;
+          if (b.name === 'ring-silent' && switchCut) {
+            const [ua, ub] = grow(H / 2 - switchCut.y1, H / 2 - switchCut.y0, pm);
+            const [za, zb] = grow(switchCut.z0, switchCut.z1, pm);
+            keeps.push({ u0: ua, u1: ub, z0: za, z1: zb });
+            continue;
+          }
+          const g = Math.max(p.buttons === 'cover' ? COVER_POCKET + 0.3 : p.buttonMargin, 0) + pm;
           const [ua, ub] = grow(H / 2 - b.y1, H / 2 - b.y0, g);
           const [za, zb] = grow(b.zCenter - b.zSize / 2, b.zCenter + b.zSize / 2, g);
           keeps.push({ u0: ua, u1: ub, z0: za, z1: zb });
@@ -1250,7 +1296,7 @@ export function buildModel(wasm, params) {
 
   trash.delete(shifted);
   for (const o of trash) o.delete();
-  return { case: shifted, phone: ghost, phoneBody: bodyOut, params: p, dims: { ...d, covers, patterns: patInfo, bumper: bumperInfo, portPillars: pillars, grille: grilleInfo, sensorReliefCut, sensorObstructed } };
+  return { case: shifted, phone: ghost, phoneBody: bodyOut, params: p, dims: { ...d, covers, switchCut, patterns: patInfo, bumper: bumperInfo, portPillars: pillars, grille: grilleInfo, sensorReliefCut, sensorObstructed } };
 }
 
 // Binary STL from manifold meshes (getMesh()).

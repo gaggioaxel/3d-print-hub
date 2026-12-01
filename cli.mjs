@@ -47,7 +47,7 @@ model info as JSON on stdout (with the shareable "url").
 
 Options:
   --model ID          ${PHONE_IDS.join(' | ')} (default iphone-12-mini)
-  --wall --back --clearance --lip --topRound --cameraMargin --cameraRecess --buttonGap --buttonMargin --portPillars --portClearance --bumper --bumperAngle --bumperEdgeAngle --bumperShell --backPatternDepth --backPatternSize --backPatternWeb --patternMargin --sidePatternDepth --sidePatternSize --sidePatternSpacing N   (mm; bumperAngle in degrees)
+  --wall --back --clearance --lip --topRound --cameraMargin --cameraRecess --buttonGap --buttonMargin --switchMargin --portPillars --portClearance --bumper --bumperAngle --bumperEdgeAngle --bumperShell --backPatternDepth --backPatternSize --backPatternWeb --patternMargin --sidePatternDepth --sidePatternSize --sidePatternSpacing N   (mm; bumperAngle in degrees)
   --protectCamera 1|0       thicken the flat back so the camera sits below the back face (default 1)
   --bumperStyle solid|hollow   hollow = closed air pocket in the bumpers (TPU)
   --bumperEdge smooth|sharp    bumper ends: long taper, or a short shoulder (--bumperEdgeAngle 30..90 degrees to the wall)

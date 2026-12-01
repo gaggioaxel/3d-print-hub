@@ -7,7 +7,7 @@ A hub of browser tools for 3D printing. Everything runs locally in your browser 
 | Tool | Page | What it does |
 |------|------|--------------|
 | Hinged Box | [`/box/`](https://gaggioaxel.github.io/3d-print-hub/box/) | Box with a print-in-place or snap-on hinge, snap latch and compartment insert |
-| Phone Case | [`/phone-case/`](https://gaggioaxel.github.io/3d-print-hub/phone-case/) | Custom-fit protective case for iPhone 12 mini and iPhone XR (TPU recommended) |
+| Phone Case | [`/phone-case/`](https://gaggioaxel.github.io/3d-print-hub/phone-case/) | Custom-fit protective case for iPhone 12 mini, iPhone XR and iPhone 14 Pro (TPU recommended) |
 
 AI: every page has a **Use with AI** button that gives you instructions to paste into ChatGPT, Claude, Gemini or any assistant. Agents can also read [`public/llms.txt`](public/llms.txt) (served as `llms.txt` at the site root).
 
@@ -81,7 +81,7 @@ for the solid geometry). The built page is a single self-contained HTML file tha
 ## Phone Case
 
 A parametric, 3D-printable **protective phone case** fitted to the exact phone: sizes come from Apple's
-dimensional drawings (iPhone 12 mini, iPhone XR). Cutouts for the rear camera (kept below the back face by a thicker flat back), the side
+dimensional drawings (iPhone 12 mini, iPhone XR, iPhone 14 Pro). Cutouts for the rear camera (kept below the back face by a thicker flat back), the side
 buttons (a wall resting just above the buttons with a bump, pressed through, or open slots) and the Lightning port / speaker, a screen lip that
 rises above the glass but never touches it (underside chamfered, no supports), optional corner bumpers (solid or hollow, adjustable coverage) and back/side patterns. The STL comes out
 in print pose: back on the bed, opening up.
@@ -103,7 +103,7 @@ The old `cameraRing` parameter was removed (it lifted the case off the bed): unk
 
 | name | meaning | min..max | default |
 |------|---------|----------|---------|
-| `model` | `iphone-12-mini` or `iphone-xr` | | `iphone-12-mini` |
+| `model` | `iphone-12-mini`, `iphone-xr` or `iphone-14-pro` | | `iphone-12-mini` |
 | `wall` | side wall thickness (mm) | 1..3 | 1.6 |
 | `back` | back plate thickness (mm); raised automatically by `protectCamera` when the camera needs more | 0.8..4 | 1.4 |
 | `clearance` | gap to the phone (mm) | 0.1..1 | 0.3 |
@@ -114,6 +114,7 @@ The old `cameraRing` parameter was removed (it lifted the case off the bed): unk
 | `cameraRecess` | camera recess below the back face (mm) | 0..1.5 | 0.4 |
 | `buttons` | `cover` (the wall rests just above the button, pressed through, with a bump; TPU) or `cutout` (open slots) | | `cover` |
 | `buttonGap` | covers: air between the button and the inside of the cover (mm) | 0..1 | 0.1 |
+| `switchMargin` | ring/silent switch opening: how far it reaches past the switch, along the side and across the thickness (mm; stops 1 mm before the volume button) | 0.2..4 | 0.5 |
 | `buttonMargin` | cutout margin around buttons (mm) | 0.2..1.5 | 0.5 |
 | `portPillars` | width of the two posts either side of the port that close the bottom opening (mm, 0 = open slot) | 0..3 | 3 |
 | `portClearance` | room between the port opening and each post, for the cable plug (mm) | 0.5..3 | 2 |

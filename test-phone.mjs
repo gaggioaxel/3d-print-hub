@@ -55,6 +55,25 @@ const APPLE = {
       { xCenter: 37.86, yCenter: 5.88, w: 34.96, h: 7.3, r: 3.65, coneDeg: 120 },
     ],
   },
+  // iphone-14-pro.pdf sheet 1 / 2: only the labelled values (detail A corner, detail B profile, z = 3.925 + Apple z).
+  'iphone-14-pro': {
+    W: 71.45, H: 147.46, D: 7.85, widestZ: 3.925, inset: 1.05, activeAreaInset: 3.19, diag: 3.61, rCorner: 17.32,
+    corner: [[0, 17.32], [0.08, 12.45], [1.0, 7.68], [3.61, 3.61], [7.68, 1.0], [12.45, 0.08], [17.32, 0]],
+    section: [
+      [1.05, 0], [0.91, 0.075], [0.48, 0.115], [0.13, 0.355], [0, 0.765],
+      [0, 1.195], [0, 6.655],
+      [0, 7.085], [0.13, 7.495], [0.48, 7.735], [0.91, 7.775], [1.05, 7.85],
+    ],
+    camera: { x0: 27.33, y0: 2.19, w: 41.93, h: 43.42, cornerRadius: 12.3 },
+    flash: { x: 39.33, y: 10.32, diameter: 6.9 },
+    mic: { x: 33.54, y: 33.98, diameter: 1.15 },
+    frontKeepouts: [
+      { xCenter: 35.73, yCenter: 1.375, w: 14.4, h: 0.75, r: 0.375, coneDeg: 0 },
+      { xCenter: 35.73, yCenter: 8.1, w: 19.74, h: 5.12, r: 2.56, coneDeg: 94 },
+      { xCenter: 35.815, yCenter: 12.57, w: 10.15, h: 4.33, r: 2.165, coneDeg: 120 },
+      { xCenter: 29.755, yCenter: 15.77, w: 8.01, h: 8.18, r: 2.4, coneDeg: 90 },
+    ],
+  },
 };
 
 const lo = (k) => LIMITS[k][0], hi = (k) => LIMITS[k][1];
@@ -93,6 +112,8 @@ const COMBOS = [
   ['engraved portrait', { backArt: 'portrait' }],
   ['engraved portrait deep + camera unprotected', { backArt: 'portrait', artDepth: 1, protectCamera: false, back: 1.2 }],
   ['engraved dog', { backArt: 'dog' }],
+  ['engraved griffin', { backArt: 'griffin', artWidth: 54 }],
+  ['engraved griffin, widest', { backArt: 'griffin', artWidth: 70 }],
   ['engraved dog upright 72', { backArt: 'dog', artWidth: 72 }],
   ['engraved dog lying, widest, shifted down (edge cut off)', { backArt: 'dog', artRotate: '0', artWidth: 75, artY: -10 }],
   ['engraved portrait turned 270', { backArt: 'portrait', artRotate: '270' }],
@@ -134,6 +155,8 @@ const COMBOS = [
   ['sparse squares + chevrons', { backPattern: 'squares', backPatternSize: 20, backPatternWeb: 6, patternMargin: 10, sidePattern: 'chevrons', sidePatternSize: 12, sidePatternSpacing: 8, backPatternMode: 'relief' }],
   ['sparse diamonds + dots', { backPattern: 'diamonds', backPatternSize: 20, backPatternWeb: 6, patternMargin: 10, sidePattern: 'dots', sidePatternSize: 12, sidePatternSpacing: 8, sidePatternMode: 'through' }],
   ['wide margins', { buttonMargin: 1.5, cameraMargin: 2, buttons: 'cutout' }],
+  ['big switch opening', { switchMargin: 2.5 }],
+  ['max switch opening, cutouts', { switchMargin: 4, buttons: 'cutout', buttonMargin: 1.5 }],
 ];
 
 // ----- independent mesh & 2D geometry helpers (in the case's final frame) -----
@@ -365,8 +388,11 @@ function checkPhoneBodyOracle(id) {
   ok(sliceY0.length === 1 && isConvexPoly(sliceY0[0]), `${tag}: Y=0 section is convex`);
   ok(sliceX0.length === 1 && isConvexPoly(sliceX0[0]), `${tag}: X=0 section is convex`);
   for (const [u, z] of ref.section) {
-    // Documented exception: 12 mini's 1.15 flat-area start creates a ~0.042 mm non-convexity at u = 0.95.
-    const tol = id === 'iphone-12-mini' && Math.abs(u - 0.95) < 0.01 ? 0.05 : 0.02;
+    // Documented exceptions: the flat-area start (12 mini 1.15, 14 Pro 1.05) makes Apple's table non-convex at the
+    // last tabulated point (12 mini u = 0.95: ~0.042 mm, 14 Pro u = 0.91: ~0.046 mm). The body is a convex hull,
+    // so it passes just outside that point: the phone model is a hair larger there, the case a hair looser.
+    const dent = (id === 'iphone-12-mini' && Math.abs(u - 0.95) < 0.01) || (id === 'iphone-14-pro' && Math.abs(u - 0.91) < 0.01);
+    const tol = dent ? 0.05 : 0.02;
     const dRight = distToPolys(sliceY0, [ref.W / 2 - u, zs + z]);
     const dLeft = distToPolys(sliceY0, [-(ref.W / 2 - u), zs + z]);
     const dTop = distToPolys(sliceX0, [ref.H / 2 - u, zs + z]);
@@ -616,6 +642,26 @@ function check(name, params) {
   }
   // Top edge: nothing to open, wall present.
   ok(probe(model, box(-10, 10, H / 2 + c + 0.3, H / 2 + c + d.wall - 0.3, zs + D / 2 - 1, zs + D / 2 + 1)) > 10, `${tag}: top wall missing`);
+
+  // Ring/silent switch opening: switchMargin past the switch (less only where it would come within 1 mm of the next
+  // button opening or 0.4 mm of the back face / glass plane), open right through the wall, solid beyond it.
+  const sw = ph.buttons.find((b) => b.name === 'ring-silent');
+  if (sw) {
+    const sc = d.switchCut, m = p.switchMargin, sgn = sw.side === 'left' ? -1 : 1;
+    const nb = ph.buttons.filter((b) => b.side === sw.side && b !== sw && b.y0 >= sw.y1).sort((a, b) => a.y0 - b.y0)[0];
+    const nbEdge = nb ? nb.y0 - (cover ? 0.3 : p.buttonMargin) : Infinity;
+    const expY1 = Math.min(sw.y1 + m, nbEdge - 1.0), expY0 = sw.y0 - m;
+    const expZ0 = Math.max(sw.zCenter - sw.zSize / 2 - m, 0.4), expZ1 = Math.min(sw.zCenter + sw.zSize / 2 + m, D - 0.4);
+    ok(sc && Math.abs(sc.y0 - expY0) < 1e-6 && Math.abs(sc.y1 - expY1) < 1e-6 && Math.abs(sc.z0 - expZ0) < 1e-6 && Math.abs(sc.z1 - expZ1) < 1e-6, `${tag}: switch opening extent (${sc && [sc.y0, sc.y1, sc.z0, sc.z1].map((v) => v.toFixed(2))})`);
+    ok(!!sc && sc.clamped === (expY1 < sw.y1 + m - 1e-9 || expZ0 > sw.zCenter - sw.zSize / 2 - m + 1e-9 || expZ1 < sw.zCenter + sw.zSize / 2 + m - 1e-9), `${tag}: switch opening clamped flag`);
+    const edge = sgn * W / 2, reach = d.sideOut + p.bumper + 0.5;
+    const [xa, xb] = sgn < 0 ? [edge - reach, edge + 0.1] : [edge - 0.1, edge + reach];
+    const rr = Math.min(1.0, (expY1 - expY0) / 2, (expZ1 - expZ0) / 2) + 0.05; // rounded slot ends: stay inside
+    ok(probe(model, box(xa, xb, H / 2 - expY1 + rr, H / 2 - expY0 - rr, zs + expZ0 + 0.05, zs + expZ1 - 0.05)) < 0.01, `${tag}: switch opening blocked`);
+    const zm = zs + (expZ0 + expZ1) / 2;
+    ok(probe(model, box(xa, xb, H / 2 - expY0 - 0.3, H / 2 - expY0 - 0.05, zm - 0.2, zm + 0.2)) < 0.01, `${tag}: switch opening shorter than switchMargin (top end)`);
+    if (nb) ok(probe(model, box(xa, xb, H / 2 - (nbEdge - 0.15), H / 2 - (expY1 + 0.15), zs + expZ0 + 0.3, zs + expZ1 - 0.3)) > 0.05, `${tag}: no wall left between the switch opening and ${nb.name}`);
+  }
 
   // Bottom: Lightning keepout (stadium) and speaker/mic slots, open everywhere except where the posts beside the
   // port stand (those are checked on their own below).
