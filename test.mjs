@@ -77,6 +77,53 @@ function check(p, { step = 2.5, verbose = false } = {}) {
   }
   for (const [k, s] of [['base', m.base], ['lid', m.lid], ['insert', m.insert]]) {
     if (s && (s.status().value !== 0 || s.isEmpty())) problems.push(`${k} invalid (status ${s.status().value})`);
+    // Each part is a single solid: no floating pieces, no zero-volume slivers.
+    if (s) {
+      const pieces = s.decompose();
+      if (pieces.length !== 1) problems.push(`${k} has ${pieces.length} separate pieces (${pieces.map((x) => x.volume().toFixed(2)).join(', ')} mm³)`);
+      for (const x of pieces) x.delete();
+    }
+  }
+
+  // Closed box: no two parts may overlap, and they may touch only where one
+  // rests on top of the other (lid on the base rim, insert on the base
+  // floor). Lifting the upper part by `lift` must then open a gap of exactly
+  // `lift` everywhere: a side contact keeps the gap at 0 and a part caught
+  // under another (hook under the catch, pin in its hole) starts to overlap.
+  // Parts that never touch must keep at least `minClear` between them.
+  {
+    const lift = 0.05, eps = 1e-6;
+    const pairs = [['base', m.base, 'lid', m.lid, true]];
+    if (m.insert) pairs.push(['base', m.base, 'insert', m.insert, true], ['insert', m.insert, 'lid', m.lid, false]);
+    for (const [na, a, nb, b, rests] of pairs) {
+      // Faces that merely touch can leave flat zero-thickness pieces in the
+      // intersection: only pieces with real depth on every axis count.
+      const x = a.intersect(b);
+      const deep = x.decompose().filter((k) => {
+        const bb = k.boundingBox(), ok = [0, 1, 2].every((i) => bb.max[i] - bb.min[i] > 1e-3) && k.volume() > eps;
+        k.delete();
+        return ok;
+      });
+      x.delete();
+      if (deep.length) problems.push(`closed: ${na} and ${nb} interpenetrate in ${deep.length} place(s)`);
+      if (rests) {
+        const up = b.translate([0, 0, lift]); // the second part sits on the first
+        const g = a.minGap(up, 1);
+        up.delete();
+        if (g < lift - 1e-4) problems.push(`closed: ${na} and ${nb} touch somewhere other than a resting face (gap ${g.toFixed(3)} after lifting ${nb} by ${lift})`);
+      } else {
+        const g = a.minGap(b, 1);
+        if (g < 0.2) problems.push(`closed: ${na} and ${nb} only ${g.toFixed(3)} mm apart`);
+      }
+    }
+  }
+  // Print-in-place: base and opened lid are printed together, so they must
+  // be apart everywhere by at least the clearance, or they fuse on the bed.
+  if (!snap) {
+    const pl = printLid(m);
+    const g = m.base.minGap(pl, 2);
+    pl.delete();
+    if (g < d.c - 1e-3) problems.push(`print pose: lid and base only ${g.toFixed(3)} mm apart (clearance ${d.c})`);
   }
 
   // Lid vs base across the whole swing. With the latch on, the first degrees

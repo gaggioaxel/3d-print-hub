@@ -23,6 +23,18 @@
   --model: #e0743a;
   --edge: #8a3d14;
   --ghost: #5b8bd6;
+  --phone-solid: #4a6b94;
+  --phone-edge: #243954;
+  --cap-case: #c95218;
+  --cap-case-edge: #6b2505;
+  --cap-phone: #3470b8;
+  --cap-phone-edge: #183a66;
+  --lcd-bg: #eef2ea;
+  --lcd-ink: #1b2a1e;
+  --lcd-border: #c5cec0;
+  --diff-warn: #c43d1a;
+  --dim-line: #1e293b;
+  --dim-free: #0f766e;
   --shadow: 0 1px 2px rgba(0,0,0,.06), 0 4px 16px rgba(0,0,0,.06);
 }
 @media (prefers-color-scheme: dark) {
@@ -42,6 +54,18 @@
     --model: #e6793e;
     --edge: #5a260a;
     --ghost: #6f9be0;
+    --phone-solid: #587eac;
+    --phone-edge: #9cc0eb;
+    --cap-case: #e86b2c;
+    --cap-case-edge: #ffd2b8;
+    --cap-phone: #4f90dc;
+    --cap-phone-edge: #c7e0ff;
+    --lcd-bg: #161d18;
+    --lcd-ink: #b9e4c2;
+    --lcd-border: #2c3b30;
+    --diff-warn: #ff7b54;
+    --dim-line: #e2e8f0;
+    --dim-free: #2dd4bf;
     --shadow: 0 1px 2px rgba(0,0,0,.3), 0 4px 16px rgba(0,0,0,.3);
   }
 }
@@ -52,15 +76,46 @@ body {
   color: var(--text);
   font: 13px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif;
   display: grid;
-  grid-template-columns: 320px 1fr;
+  grid-template-columns: 1fr;
   overflow: hidden;
 }
+main { grid-area: 1 / 1; }
 aside {
-  background: var(--panel);
-  border-right: 1px solid var(--line);
-  overflow-y: auto;
-  padding: 16px 16px 24px;
+  position: absolute; left: 14px; top: 14px; z-index: 5; width: 250px; max-height: calc(100% - 28px); overflow-y: auto;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); padding: 12px 14px;
 }
+aside details { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 8px; }
+aside summary { cursor: pointer; color: var(--muted); }
+aside .stats { position: static; box-shadow: none; border: none; padding: 8px 0; max-width: none; background: none; }
+body.section aside { display: none; }
+.dots { position: absolute; inset: 0; pointer-events: none; z-index: 3; overflow: hidden; }
+.dot {
+  position: absolute; left: 0; top: 0; width: 34px; height: 34px; margin: -17px 0 0 -17px; padding: 0; border: none; background: none;
+  pointer-events: auto; cursor: pointer; border-radius: 50%;
+}
+.dot::before {
+  content: ""; position: absolute; inset: 9px; border-radius: 50%; background: var(--panel); border: 4px solid var(--accent);
+  box-shadow: 0 1px 5px rgba(0,0,0,.45); transition: transform .12s;
+}
+.dot:hover::before, .dot:focus-visible::before, .dot.on::before { transform: scale(1.3); }
+.dot.on::before { background: var(--accent); border-color: var(--panel); }
+.dot:focus-visible { outline: 2px solid var(--text); }
+.dot.behind::before { opacity: .5; inset: 11px; border-width: 3px; }
+.dot span {
+  position: absolute; left: 50%; bottom: 33px; transform: translateX(-50%); white-space: nowrap; padding: 3px 8px; border-radius: 6px;
+  background: var(--text); color: var(--panel); font-size: 12px; opacity: 0; pointer-events: none;
+}
+.dot:hover span, .dot:focus-visible span { opacity: 1; }
+.dot:hover { z-index: 2; }
+.card {
+  position: absolute; right: 14px; top: 50%; transform: translateY(-40%); width: 290px; max-height: 62%; overflow-y: auto; z-index: 6;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); padding: 2px 14px 10px;
+}
+.card section { border-top: none; }
+.card section > h2 { padding-right: 34px; font-size: 12px; }
+.card-close { position: absolute; right: 8px; top: 8px; padding: 2px 9px; z-index: 1; }
+#controls section { display: none; }
+#controls section.open { display: block; }
 header { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
 header svg { flex: none; color: var(--accent); }
 h1 { font-size: 16px; margin: 0; font-weight: 650; letter-spacing: -.01em; }
@@ -95,7 +150,9 @@ button {
 button:hover { border-color: var(--muted); }
 main { position: relative; min-width: 0; background: var(--viewport); }
 #view { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
-.top-right { position: absolute; top: 14px; right: 14px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.top-right { position: absolute; top: 14px; right: 14px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; z-index: 4; }
+.top-left { position: absolute; left: 14px; top: 14px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; z-index: 4; max-width: min(340px, calc(100% - 28px)); pointer-events: none; }
+.top-left > * { pointer-events: auto; }
 .primary {
   background: var(--accent); color: var(--accent-ink); border: none; font-weight: 650;
   padding: 10px 16px; border-radius: 8px; display: inline-flex; align-items: center; gap: 8px; box-shadow: var(--shadow);
@@ -105,27 +162,115 @@ main { position: relative; min-width: 0; background: var(--viewport); }
 [hidden] { display: none !important; }
 #ai .aib-btn { padding: 8px 14px; }
 .ghost { background: var(--panel); box-shadow: var(--shadow); }
+.ghost:disabled { opacity: .55; cursor: not-allowed; }
+.seg {
+  display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden;
+  background: var(--panel); padding: 2px; gap: 2px;
+}
+.seg button {
+  border: none; background: transparent; padding: 4px 8px; border-radius: 6px;
+  font-size: 12px; color: var(--muted); font-weight: 500;
+}
+.seg button:hover { color: var(--text); }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
 .stats {
-  position: absolute; left: 14px; top: 14px; background: var(--panel); border: 1px solid var(--line);
+  background: var(--panel); border: 1px solid var(--line); margin: 0;
   border-radius: 8px; padding: 8px 12px; box-shadow: var(--shadow); font-variant-numeric: tabular-nums;
   display: grid; grid-template-columns: auto auto; gap: 2px 12px; font-size: 12px;
 }
 .stats dt { color: var(--muted); }
 .stats dd { margin: 0; text-align: right; }
+.dim-overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; }
+.dim-label-bg { fill: var(--panel); stroke: var(--line); stroke-width: 1; rx: 3; }
+.dim-label-text { fill: var(--text); font: 600 11px/1 system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif; font-variant-numeric: tabular-nums; }
+.dim-free-text { fill: var(--dim-free); font: 700 11.5px/1 system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif; font-variant-numeric: tabular-nums; }
+.caliper {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+  padding: 8px 10px; box-shadow: var(--shadow); font-size: 11.5px; width: 100%;
+}
+.caliper-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px;
+}
+.caliper-head strong {
+  font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted);
+}
+.caliper-head .caliper-meta {
+  font: 500 11px/1 system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif; color: var(--muted);
+}
+.caliper-toggle { padding: 1px 6px; font-size: 11px; line-height: 1.2; }
+.caliper-grid {
+  background: var(--lcd-bg); border: 1px solid var(--lcd-border); border-radius: 6px;
+  padding: 6px 8px; color: var(--lcd-ink);
+  display: grid; grid-template-columns: 1fr auto auto auto; gap: 3px 8px; align-items: baseline;
+  font-variant-numeric: tabular-nums;
+}
+.caliper-grid .ch {
+  font-size: 10px; text-transform: uppercase; letter-spacing: .04em; opacity: .65;
+  padding-bottom: 2px; border-bottom: 1px solid var(--lcd-border);
+}
+.caliper-grid .ch.r, .caliper-grid .cv, .caliper-grid .cn, .caliper-grid .cd { text-align: right; }
+.caliper-grid .cl { color: var(--lcd-ink); opacity: .88; font-size: 11px; white-space: nowrap; }
+.caliper-grid .cv {
+  font: 700 12.5px/1.2 system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif; letter-spacing: .02em;
+}
+.caliper-grid .cn {
+  font: 500 11px/1.2 system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif; opacity: .72;
+}
+.caliper-grid .cd {
+  font: 600 11px/1.2 system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif; opacity: .8;
+}
+.caliper-grid .cd.warn { color: var(--diff-warn); opacity: 1; font-weight: 700; }
+.caliper-warn { margin: 5px 0 0; font-size: 11px; color: var(--muted); line-height: 1.3; }
+.caliper.collapsed .caliper-body { display: none; }
+.section-bar {
+  position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%);
+  z-index: 4; display: flex; flex-direction: column; align-items: center; gap: 6px;
+  max-width: calc(100% - 28px);
+}
+.section-row {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: center;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+  padding: 5px 8px; box-shadow: var(--shadow);
+}
+.section-row .seg { border: none; padding: 0; background: transparent; box-shadow: none; flex-wrap: wrap; justify-content: center; }
+.cut-ctrl { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.cut-ctrl input[type=range] { width: 120px; }
+.cut-ctrl output {
+  min-width: 52px; text-align: right; color: var(--text);
+  font: 600 11.5px/1 system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif;
+}
+.free-readout {
+  display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--muted);
+  border-left: 1px solid var(--line); padding-left: 8px;
+}
+.free-readout span {
+  font: 600 11.5px/1 system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif; color: var(--dim-free);
+}
+.free-readout button { padding: 2px 7px; font-size: 11px; }
 .overlay {
   position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted);
   pointer-events: none; font-size: 13px;
 }
-.busy { position: absolute; right: 14px; bottom: 16px; color: var(--muted); font-size: 12px; opacity: 0; transition: opacity .2s; }
+.busy { position: absolute; right: 14px; bottom: 16px; color: var(--muted); font-size: 12px; opacity: 0; transition: opacity .2s; z-index: 3; }
 .busy.on { opacity: 1; }
-.notice { position: absolute; left: 50%; transform: translateX(-50%); bottom: 72px; width: min(520px, calc(100% - 32px)); background: var(--panel); border: 1px solid var(--accent); border-radius: 8px; padding: 8px 12px; box-shadow: var(--shadow); font-size: 12px; z-index: 5; }
+.notice { position: absolute; left: 50%; transform: translateX(-50%); bottom: 110px; width: min(520px, calc(100% - 32px)); background: var(--panel); border: 1px solid var(--accent); border-radius: 8px; padding: 8px 12px; box-shadow: var(--shadow); font-size: 12px; z-index: 5; }
 .notice button { float: right; margin-left: 8px; }
 .note { color: var(--muted); font-size: 12px; margin-top: 10px; }
 @media (max-width: 760px) {
-  body { grid-template-columns: 1fr; grid-template-rows: 55vh 1fr; overflow: auto; }
-  main { grid-row: 1; }
-  aside { grid-row: 2; border-right: none; border-top: 1px solid var(--line); padding: 16px; }
-  .stats { display: none; }
+  aside { left: 8px; top: 8px; width: calc(100% - 170px); max-height: 45%; padding: 8px 10px; }
+  aside header svg, aside header p, #phoneNote { display: none; }
+  aside header { margin-bottom: 6px; }
+  .card { left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; transform: none; max-height: 46%; }
+  body.card-open .section-bar { display: none; }
+  .top-left { left: 8px; top: auto; bottom: 120px; max-width: calc(100% - 16px); }
+  .top-right { right: 8px; top: 8px; gap: 4px; }
+  .primary { padding: 7px 11px; font-size: 12px; }
+  .caliper { padding: 6px 8px; font-size: 11px; }
+  .caliper-grid { padding: 4px 6px; gap: 2px 5px; }
+  .section-bar { bottom: 8px; max-width: calc(100% - 16px); }
+  .section-row { padding: 4px 6px; gap: 4px; }
+  .cut-ctrl input[type=range] { width: 84px; }
+  .free-readout { border-left: none; padding-left: 0; }
 }
 select {
   width: 100%; padding: 7px 8px; border: 1px solid var(--line); border-radius: 6px;
@@ -134,8 +279,6 @@ select {
 .warn { margin: 8px 0 0; padding: 8px 10px; border: 1px solid var(--accent); border-radius: 8px; font-size: 12px; background: var(--panel-2); }
 .warn ul { margin: 0; padding-left: 16px; }
 .material { margin-top: 10px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); font-size: 12px; }
-.stats { max-width: min(330px, calc(100% - 28px)); }
-.stats dd { text-align: right; }
 </style>
 </head>
 <body>
@@ -153,27 +296,77 @@ select {
     <select id="model" aria-label="Phone model"></select>
     <p class="hint" id="phoneNote"></p>
   </section>
-  <div id="controls"></div>
-  <section>
-    <h2>Settings</h2>
+  <p class="hint">Click a dot on the model to see that part and its settings.</p>
     <div class="row"><button id="reset">Reset to defaults</button><button id="copyLink" title="Copy a link that opens this exact case">Copy link</button></div>
+  <details id="more"><summary id="moreSum">Sizes, notes and warnings</summary>
+    <dl class="stats" id="stats"></dl>
     <div class="warn" id="warnings" hidden></div>
     <div class="material"><strong>Material: TPU 95A recommended.</strong> The lip has to flex over the phone, so rigid PLA or PETG cases are hard to fit (and can crack the lip when pushed on): if you must use them, raise the clearance to 0.4 mm or more.</div>
-    <p class="note">The STL is ready to print: the back is on the bed and the opening points up, no supports needed. Phone sizes come from Apple's dimensional drawings; corner radii are estimates, so check the first print and adjust the clearance.</p>
-  </section>
+    <p class="note">The STL is ready to print: the back is on the bed and the opening points up, no supports needed. Phone dimensions, corner outlines, and side sections come directly from Apple's tabulated dimensional drawings. The screen lip can hook over the glass edge while keeping vertical room for the glass and a screen protector — verify fit in the section views before printing.</p>
+  </details>
 </aside>
 <main>
   <canvas id="view"></canvas>
+  <svg id="dimOverlay" class="dim-overlay" aria-hidden="true"></svg>
+  <div class="dots" id="dots"></div>
+  <div class="card" id="card" hidden role="dialog" aria-label="Settings of the selected part">
+    <button type="button" class="card-close" id="cardClose" aria-label="Close and show the whole case">×</button>
+    <div id="controls"></div>
+  </div>
   <div class="overlay" id="loading">Loading geometry engine…</div>
-  <dl class="stats" id="stats"></dl>
+  <div class="top-left">
+    <div class="caliper" id="caliper" aria-live="polite">
+      <div class="caliper-head">
+        <strong>Measured on the mesh</strong>
+        <span class="caliper-meta" id="caliperMeta"></span>
+        <button type="button" class="caliper-toggle" id="caliperToggle" aria-expanded="true" title="Collapse or expand calliper">−</button>
+      </div>
+      <div class="caliper-body">
+        <div class="caliper-grid" id="caliperGrid"></div>
+        <div class="caliper-warn" id="caliperWarn" hidden></div>
+      </div>
+    </div>
+  </div>
   <div class="top-right">
     <div id="ai"></div>
     <button class="primary" id="download" disabled>
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>
       Download STL
     </button>
-    <label class="ghost toggle" style="padding:6px 10px;border-radius:8px"><input type="checkbox" id="ghost" checked> Show phone</label>
+    <button class="ghost" id="downloadPhone" disabled>Download phone STL</button>
+    <div class="seg ghost" id="phoneMode" role="group" aria-label="Phone visibility">
+      <button type="button" data-mode="ghost" aria-pressed="true">Ghost</button>
+      <button type="button" data-mode="solid" aria-pressed="false">Solid</button>
+      <button type="button" data-mode="hidden" aria-pressed="false">Hidden</button>
+    </div>
     <button class="ghost" id="fit">Fit view</button>
+  </div>
+  <div class="section-bar" id="sectionBar">
+    <div class="section-row" id="sectionOpts" hidden>
+      <div class="seg" id="flankGroup" role="group" aria-label="Section flank">
+        <button type="button" data-flank="left" aria-pressed="false">from left</button>
+        <button type="button" data-flank="right" aria-pressed="true">from right</button>
+      </div>
+      <label class="cut-ctrl">
+        <span id="cutLabel">Cut Y</span>
+        <input type="range" id="cutSlider" min="-60" max="60" step="0.5" value="0" aria-label="Section cut position">
+        <output id="cutVal">0.0 mm</output>
+      </label>
+      <div class="free-readout" id="freeReadout">
+        <span id="freeDist">Click 2 pts</span>
+        <button type="button" id="clearMeasure" hidden>Clear</button>
+      </div>
+    </div>
+    <div class="section-row">
+      <div class="seg" id="viewGroup" role="group" aria-label="View mode">
+        <button type="button" data-view="3d" aria-pressed="true">3D view</button>
+        <button type="button" data-view="profile" aria-pressed="false">Profile</button>
+        <button type="button" data-view="back" aria-pressed="false">Back thickness</button>
+        <button type="button" data-view="wall" aria-pressed="false">Side wall</button>
+        <button type="button" data-view="hook" aria-pressed="false">Screen hook</button>
+        <button type="button" data-view="corner" aria-pressed="false">Corner air</button>
+      </div>
+    </div>
   </div>
   <div class="notice" id="notice" role="status" hidden><span></span> <button id="noticeClose" aria-label="Dismiss notice">×</button></div>
   <div class="busy" id="busy">Computing…</div>

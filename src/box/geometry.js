@@ -175,7 +175,7 @@ export function derive(p) {
   const Ri = Math.max(0.5, R - wallIn);
 
   const snap = p.hinge === 'snap';
-  const gx = 0.5; // axial clearance between knuckles / clip and arms
+  const gx = Math.max(0.5, c); // axial clearance between knuckles / clip and arms
   let za, Rk, ya, armGap, rp;
   const sn0 = {};
   if (!snap) {
@@ -206,7 +206,7 @@ export function derive(p) {
   // towards the back wall, so the gap has to grow for shallow boxes.
   armGap = Math.max(c + 0.6, phi * (Hb - za) + c + 0.25);
 
-  // Joints: exactly 4 fixed-size units spread evenly along the straight part
+  // Joints: up to 4 fixed-size units spread evenly along the straight part
   // of the back edge (fewer, down to 2, when the box is too narrow; below
   // that the segments get shorter). A joint is  outer | middle | outer  with
   // an axial gap between them: print-in-place: base 5 | lid 7 | base 5 mm;
@@ -503,19 +503,24 @@ export function buildModel(wasm, params) {
   for (const xs of d.jx) {
     const x0 = xs + segA + gx, x1 = x0 + segB; // middle segment
     const yb = yBack(Math.max(Math.abs(x0), Math.abs(x1))) - amp - t * 0.5;
+    const q = Math.SQRT1_2;
     if (!snap) {
-      // Outer knuckles (base) with a through pin along the whole joint.
-      for (const [a0, a1] of [[xs, xs + segA], [xs + jointL - segA, xs + jointL]]) {
-        baseAdd.push(box(a0, a1, yb, ya, 0, za));
-        baseAdd.push(cylX(a0, a1, ya, za, d.Rk));
-      }
+      // Outer knuckles (base) with a through pin along the whole joint. Each
+      // knuckle hangs from the back wall on a gusset whose underside is a 45°
+      // line tangent to the knuckle (printable upright without supports)
+      // instead of a solid block down to the floor.
+      const Rk = d.Rk;
+      const zw = za - Math.SQRT2 * Rk - (ya - yb);
+      const lo = Math.max(zw, 0);
+      let prof = T(T(CrossSection.circle(Rk, SEG)).translate([ya, za]));
+      prof = T(prof.add(T(new CrossSection([[[yb, lo], [yb + (lo - zw), lo], [ya + q * Rk, za - q * Rk], [ya, za], [yb, za]]], 'NonZero'))));
+      for (const [a0, a1] of [[xs, xs + segA], [xs + jointL - segA, xs + jointL]]) baseAdd.push(profX(prof, a0, a1));
       baseAdd.push(cylX(xs, xs + jointL, ya, za, rp));
     } else {
       // C-shaped clip: ring around the pin, mouth facing up and back, carried by a
       // block whose underside is a 45° line tangent to the ring (printable
       // upright without supports).
       const { ri, Rc, mouth } = d.clip;
-      const q = Math.SQRT1_2;
       const zw = za - Math.SQRT2 * Rc - (ya - yb);
       const lo = Math.max(zw, 0);
       const block = [[yb, lo], [yb + (lo - zw), lo], [ya + q * Rc, za - q * Rc], [ya, za], [ya, Hb], [yb, Hb]];
@@ -583,20 +588,21 @@ export function buildModel(wasm, params) {
   }
 
   // ---------- Lid ----------
-  const lidRR = rrect(W, D, R);
-  const lidAdd = [];
+  // Outer shell: same wavy outline as the base (the flutes continue across the
+  // seam), lofted from the seam up to the filleted top edge.
+  const lidLevels = [{ z: Hb, pts: wavyOutline(W, D, R, amp, p.wavePeriod) }];
   if (d.fl > 0.2) {
-    lidAdd.push(T(T(lidRR.extrude(H - Hb - d.fl)).translate([0, 0, Hb])));
-    const n = 6;
-    for (let i = 0; i < n; i++) {
-      const z0 = H - d.fl + (d.fl * i) / n, z1 = H - d.fl + (d.fl * (i + 1)) / n;
-      const zm = (z0 + z1) / 2 - (H - d.fl);
+    lidLevels.push({ z: H - d.fl, pts: wavyOutline(W, D, R, amp, p.wavePeriod) });
+    const n = 8;
+    for (let j = 1; j <= n; j++) {
+      const zm = (d.fl * j) / n;
       const inset = d.fl - Math.sqrt(d.fl * d.fl - zm * zm);
-      lidAdd.push(T(T(T(lidRR.offset(-inset, 'Round', 2, SEG)).extrude(z1 - z0)).translate([0, 0, z0])));
+      lidLevels.push({ z: H - d.fl + zm, pts: wavyOutline(W, D, R, amp, p.wavePeriod, inset) });
     }
   } else {
-    lidAdd.push(T(T(lidRR.extrude(H - Hb)).translate([0, 0, Hb])));
+    lidLevels.push({ z: H, pts: wavyOutline(W, D, R, amp, p.wavePeriod) });
   }
+  const lidAdd = [T(loft(wasm, lidLevels))];
   // Tray lid: hollow out the inside below the top plate.
   if (H - Hb > t + 0.2) {
     const shell = T(union(lidAdd).subtract(T(T(rrect(Wi, Di, Ri).extrude(H - t - Hb + 0.01)).translate([0, 0, Hb - 0.01]))));
@@ -615,7 +621,15 @@ export function buildModel(wasm, params) {
   const lead = Math.min(0.9, d.lipH / 2);
   const steps = [[0, lead, d.lipH - lead], [0.25, lead * 0.5, lead * 0.5], [0.5, 0, lead * 0.5]]; // [inset, z offset, height]
   for (const [inset, z0, h] of steps) {
-    lidAdd.push(T(T(T(ringAt(inset).intersect(keep)).extrude(h)).translate([0, 0, Hb - d.lipH + z0])));
+    // +0.01: overlap the lid above so the union fuses instead of touching.
+    lidAdd.push(T(T(T(ringAt(inset).intersect(keep)).extrude(h + 0.01)).translate([0, 0, Hb - d.lipH + z0])));
+  }
+  // Tray lid: the lip would hang free below the hollow, so a bridge joins it
+  // to the lid wall and the top plate (above the seam, clear of the base).
+  if (H - Hb > t + 0.2) {
+    const bridge = T(rrect(Wi + 0.4, Di + 0.4, Ri + 0.2)
+      .subtract(rrect(Wi - 2 * c - 2 * d.lipT, Di - 2 * c - 2 * d.lipT, Math.max(0.3, Ri - c - d.lipT))));
+    lidAdd.push(T(T(T(bridge.intersect(keep)).extrude(H - t - Hb + 0.02)).translate([0, 0, Hb])));
   }
 
   // Hinge, lid side.
@@ -650,7 +664,9 @@ export function buildModel(wasm, params) {
     }
   }
 
-  // Latch, lid side: flexible flap with hook and finger tab.
+  // Latch, lid side: flexible flap with hook and finger tab. The flap reaches
+  // into the lid wall past the bottom of the wave flutes.
+  const lap = Math.max(1.5, amp + 0.6);
   if (G) {
     // Guarded tongue latch, lid side: flap with a rounded top running down the
     // channel, two slits freeing a central tongue with the hook and finger tab.
@@ -662,7 +678,7 @@ export function buildModel(wasm, params) {
       const a = (i / 8) * (Math.PI / 2);
       prof.push([yo + rr - rr * Math.cos(a), H - rr + rr * Math.sin(a)]);
     }
-    prof.push([Ny + 1.5, H], [Ny + 1.5, Hb], [yi, Hb], [yi, zb]);
+    prof.push([Ny + lap, H], [Ny + lap, Hb], [yi, Hb], [yi, zb]);
     let flap = prismX(prof, x0, x1);
     // Slits: from below the flap up to the tongue root; they only cut the flap
     // outside the lid wall (y < Ny).
@@ -689,7 +705,7 @@ export function buildModel(wasm, params) {
     const yi = Ny - d.bd - c, yo = yi - d.ft, zb = d.zc - 4;
     const x0 = -d.fw / 2, x1 = d.fw / 2;
     lidAdd.push(box(x0, x1, yo, yi, zb, H));
-    lidAdd.push(box(x0, x1, yo, Ny + 1.5, Hb, H));
+    lidAdd.push(box(x0, x1, yo, Ny + lap, Hb, H));
     // Fingernail tab: 45° face towards the bed in the print pose.
     lidAdd.push(prismX([
       [yo + 0.1, zb],
@@ -705,7 +721,7 @@ export function buildModel(wasm, params) {
     ], x0, x1));
   }
 
-  const lid = union(lidAdd);
+  let lid = union(lidAdd);
 
   // ---------- Insert with compartments ----------
   let insert = null;
@@ -740,6 +756,25 @@ export function buildModel(wasm, params) {
       }
     }
   }
+
+  // Coplanar faces in the unions (e.g. hinge arm tops flush with a filleted
+  // lid top) can leave flat zero-volume slivers as separate pieces: drop them
+  // so every part is one solid.
+  const clean = (s) => {
+    if (!s) return s;
+    const pieces = s.decompose();
+    const solid = pieces.filter((x) => x.volume() > 1e-3);
+    if (solid.length === pieces.length) {
+      for (const x of pieces) x.delete();
+      return s;
+    }
+    const r = T(Manifold.compose(solid));
+    for (const x of pieces) x.delete();
+    return r;
+  };
+  base = clean(base);
+  lid = clean(lid);
+  insert = clean(insert);
 
   // Returned objects: the caller must free them.
   const keepSet = new Set([base, lid, insert]);

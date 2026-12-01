@@ -17,12 +17,21 @@ export const DESCRIPTIONS = {
   wall: 'Side wall thickness',
   back: 'Back plate thickness (with protectCamera on the effective thickness is raised to keep the camera recessed; MagSafe phones: Apple allows at most 2.1)',
   clearance: 'Gap between the phone and the case on every side (TPU: 0.2-0.3, rigid plastic: 0.4+)',
-  lip: 'Height of the lip top above the glass (the lip never covers the glass; raised automatically when too low for the chamfer)',
+  lip: 'Height of the lip top above the glass (raised automatically when too low for the hook)',
+  grille: "Speaker and microphone openings in the bottom edge: 'holes' (one opening with an arched top per hole and thin posts in between: no long bridge to sag when printing; the posts can be cut away afterwards) or 'slot' (one long slot per row)",
+  topRound: 'Rounding of the two top edges of the lip, the outer one and the one facing the screen (shrunk automatically when the top is narrower)',
+  lipOverlap: 'How far the screen hook reaches inward over the glass edge all around including corners (clamped clear of the active display area)',
+  screenGap: 'Minimum free vertical height above the glass plane everywhere under the hook (room for a screen protector and clearance)',
+  hookAngle: 'Overhang of the hook underside, degrees from the vertical: 45 = ramp, 55 = crisper and still without supports, 90 = square L that needs supports',
+  sensorRelief: 'Cut the hook clear of Apple\'s front sensor and receiver keep-out cones at the top of the screen',
   cameraMargin: 'Margin of the camera opening around the camera plateau',
   protectCamera: 'Thicken the whole back plate (flat, no supports) so the highest point of the camera sits below the outer back face by cameraRecess; the back is then at least cameraTop - clearance + cameraRecess',
   cameraRecess: 'How far the highest point of the camera (lens glass or turret) sits below the outer back face when protectCamera is on',
-  buttons: "Side buttons: 'cutout' (open slots) or 'cover' (thin flexible wall with a bump over volume and side buttons, for TPU; the silent switch is always cut out)",
+  buttons: "Side buttons: 'cover' (the case wall rests just above volume and side buttons, buttonGap of air, with a bump to find them; pressed through, for TPU; the silent switch is always cut out) or 'cutout' (open slots; the buttons stay recessed in the wall)",
   buttonMargin: 'Margin of the cutouts around each button',
+  buttonGap: 'Covers: air between the top of each button and the inside of the cover (0 = touching; near zero so a press reaches the button straight away)',
+  portPillars: 'Posts beside the port: width of the two posts that close the bottom opening on each side of the Lightning port, tying the back to the lip (they may cover the two screws; narrowed automatically to stay clear of the microphone / speaker holes; 0 = open slot)',
+  portClearance: 'Posts beside the port: free room between the port opening and each post, for the cable plug',
   bumper: 'Corner bumpers: extra wall thickness at the four corners (0 = none)',
   bumperAngle: 'Corner coverage: angular sweep (degrees) of each corner arc that gets the bumper thickness, centred on the 45 degree diagonal (90 = whole arc, 5 = small pad at the tip); the ends taper smoothly unless bumperEdge is sharp',
   bumperStyle: "Bumper style: 'solid' or 'hollow' (enclosed air pocket inside each bumper, softer and better at absorbing impacts; works best in TPU; falls back to solid with a warning when too thin or too short)",
@@ -34,6 +43,11 @@ export const DESCRIPTIONS = {
   backPatternDepth: 'Back relief depth (reduced so that at least 0.6 mm of back remains)',
   backPatternSize: 'Back pattern cell size (hole width / diameter / stripe width)',
   backPatternWeb: 'Material between back pattern cells (at least 1.2)',
+  backArt: "Picture engraved on the back as 0.7-1 mm grooves ('none', 'portrait' or 'dog'); prints back-down without supports and replaces the back pattern",
+  artWidth: 'Width of the engraved picture as drawn, before rotating (up to 100; the dog fits the back best at 72)',
+  artRotate: "Turn of the engraved picture, counter-clockwise as seen from the back: 'auto' (the picture's own preferred turn: the dog stands head-up along the phone), '0', '90', '180' or '270'",
+  artY: 'Vertical shift of the picture from the middle of the area below the camera (+ = up)',
+  artDepth: 'Depth of the engraved grooves (reduced so that at least 0.6 mm of back remains)',
   patternMargin: 'Distance of the patterns from the back edge rounding, the camera opening and the side cut-outs',
   sidePattern: "Side pattern on the straight side faces: 'none', 'ribs', 'slots', 'dots', 'chevrons' or 'waves'",
   sidePatternMode: "Side pattern mode: 'through' (holes through the wall, only where the cavity wall is straight, so mostly the 12 mini) or 'relief' (engraved)",
@@ -73,12 +87,18 @@ export function buildInfo(model, warnings = []) {
   if (ph.magsafe && d.back > 2.1) {
     warn.push(`Effective back thickness ${r2(d.back)} mm is above the 2.1 mm Apple allows for MagSafe${p.protectCamera && d.back > p.back ? ' (raised by the camera protection)' : ''}: wireless charging and magnets may work poorly (total gap to the phone: ${r2(d.back + d.c)} mm). Camera protection may weaken MagSafe: it is your choice, lower cameraRecess or turn protectCamera off to prefer MagSafe.`);
   }
-  if (p.lip < d.lipEff - 1e-9) warn.push(`Lip height raised from ${p.lip} to ${r2(d.lipEff)} mm: the 45 degree support-free chamfer under the lip needs that much room.`);
+  if (p.lip < d.lipEff - 1e-9) warn.push(`Lip height raised from ${p.lip} to ${r2(d.lipEff)} mm: the sloped underside of the hook needs that much room.`);
+  if (p.hookAngle > 55) warn.push(`Hook underside at ${p.hookAngle} degrees from the vertical: ${p.hookAngle >= 75 ? 'it needs supports' : 'it may need supports (or 0.12 mm layers)'}. Up to 55 prints without.`);
+  if (d.lipOverlapClamped) warn.push(`Lip overlap clamped from ${p.lipOverlap} to ${r2(d.lipOverlap)} mm so the hook stays at least 0.3 mm clear of the active display area.`);
+  if (p.sensorRelief && d.sensorReliefCut) warn.push('Front sensor relief interrupts the top screen hook over the notch/sensors to keep Apple\'s front keep-out cones clear.');
+  if (!p.sensorRelief && d.sensorObstructed) warn.push('Front sensor relief is off: the top lip obstructs Apple\'s front sensor/receiver keep-out cones.');
   if (!p.protectCamera && d.cameraRecessed < 0) {
     warn.push(`The camera sticks out ${r2(-d.cameraRecessed)} mm beyond the case back, so the lenses can touch a table. Turn on protectCamera or use a back of at least ${r2(d.camTop - d.c + p.cameraRecess)} mm.`);
   }
-  if (p.bumperStyle === 'hollow' && p.bumper > 0 && d.bumper.style !== 'hollow') warn.push(...d.bumper.notes);
+  if (p.bumperStyle === 'hollow' && p.bumper > 0 && d.bumper.notes.length) warn.push(...d.bumper.notes);
   if (p.bumperStyle === 'hollow' && p.bumper === 0) warn.push('Hollow bumpers need a bumper thickness above 0: nothing was changed.');
+  warn.push(...(d.portPillars?.notes || []));
+  warn.push(...(d.grille?.notes || []));
   warn.push(...(d.patterns?.warnings || []));
   const covers = d.covers || [];
   if (covers.some((c) => c.tooThin)) warn.push('Wall is too thin for the button covers: the membrane over a button may rub on it. Increase the wall or use cutouts.');
@@ -88,9 +108,13 @@ export function buildInfo(model, warnings = []) {
   const openings = {
     camera: { x0: camera.x0, y0: camera.y0, width: camera.w, height: camera.h, margin: p.cameraMargin },
     buttons: p.buttons === 'cover'
-      ? { style: 'cover', cutouts: ['ring-silent'], covered: ph.buttons.filter((b) => b.name !== 'ring-silent').map((b) => b.name) }
+      ? { style: 'cover', cutouts: ['ring-silent'], covered: ph.buttons.filter((b) => b.name !== 'ring-silent').map((b) => b.name), gapOverButton: Math.min(...(d.covers || []).map((c) => c.gap)), coverThickness: Math.min(...(d.covers || []).map((c) => r2(c.thickness))) }
       : { style: 'cutout', cutouts: ph.buttons.map((b) => b.name), covered: [] },
     bottom: ph.bottom.map((b) => b.name),
+    grille: d.grille ? { style: d.grille.style, rows: d.grille.rows } : null,
+    portPosts: d.portPillars && d.portPillars.width > 0
+      ? { width: d.portPillars.width, clearanceToPort: p.portClearance, roomForPlug: d.portPillars.gapBetween }
+      : null,
     mergedGroups: ['left', 'right'].map((side) => mergeRanges(ph.buttons.filter((b) => b.side === side), p.buttonMargin).filter((g) => g.names.length > 1).map((g) => g.names)).flat(),
   };
   return {
@@ -103,7 +127,14 @@ export function buildInfo(model, warnings = []) {
     wallToPhone: r2(d.sideOut),
     backToPhone: r2(d.c + d.back),
     back: { requested: p.back, effective: r2(d.back), raisedByCameraProtection: p.protectCamera && d.backRaised },
-    lip: { requested: p.lip, effective: r2(d.lipEff), openingOutsideGlass: 0.2, undersideChamferDeg: 45 },
+    lip: {
+      requested: p.lip,
+      effective: r2(d.lipEff),
+      overlap: r2(d.lipOverlap),
+      screenGap: p.screenGap,
+      hookGap: r2(d.hookGap),
+      undersideChamferDeg: p.hookAngle,
+    },
     camera: {
       topAboveBackGlass: r2(d.camTop), protected: p.protectCamera && d.cameraRecessed >= p.cameraRecess - 1e-6,
       recessBelowBackFace: r2(d.cameraRecessed), sticksOutMm: r2(Math.max(0, -d.cameraRecessed)),

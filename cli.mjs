@@ -47,13 +47,14 @@ model info as JSON on stdout (with the shareable "url").
 
 Options:
   --model ID          ${PHONE_IDS.join(' | ')} (default iphone-12-mini)
-  --wall --back --clearance --lip --cameraMargin --cameraRecess --buttonMargin --bumper --bumperAngle --bumperEdgeAngle --bumperShell --backPatternDepth --backPatternSize --backPatternWeb --patternMargin --sidePatternDepth --sidePatternSize --sidePatternSpacing N   (mm; bumperAngle in degrees)
+  --wall --back --clearance --lip --topRound --cameraMargin --cameraRecess --buttonGap --buttonMargin --portPillars --portClearance --bumper --bumperAngle --bumperEdgeAngle --bumperShell --backPatternDepth --backPatternSize --backPatternWeb --patternMargin --sidePatternDepth --sidePatternSize --sidePatternSpacing N   (mm; bumperAngle in degrees)
   --protectCamera 1|0       thicken the flat back so the camera sits below the back face (default 1)
   --bumperStyle solid|hollow   hollow = closed air pocket in the bumpers (TPU)
   --bumperEdge smooth|sharp    bumper ends: long taper, or a short shoulder (--bumperEdgeAngle 30..90 degrees to the wall)
   --backPattern none|hex|circles|diamonds|squares|triangles|lines|waves  --backPatternMode through|relief
   --sidePattern none|ribs|slots|dots|chevrons|waves  --sidePatternMode through|relief
-  --buttons cutout|cover    side buttons: open slots, or a thin flexible wall with a bump (TPU)
+  --buttons cover|cutout    side buttons: wall resting on them with a bump, pressed through (TPU, default), or open slots
+  --grille holes|slot      speaker / mic: one arched opening per hole (no sagging bridge, default) or one long slot
   --config FILE|JSON  params as a JSON file path or inline JSON (CLI flags override it)
   --out DIR           output directory (default: current directory)
   --json              print only the info JSON, write no files
@@ -149,7 +150,7 @@ const parsed = parseUrl(`?${query}`, '');
 const base = sanitize({});
 const fromCfg = resolveConfig(base, { params: config, layout: null, ignored: [] });
 const { params, ignored, clamped } = resolveConfig(fromCfg.params, parsed);
-const warnings = [...fromCfg.ignored, ...ignored.map((m) => `Ignored: ${m}`), ...clamped.map((c) => `Clamped ${c}`)];
+const warnings = [...fromCfg.ignored, ...fromCfg.clamped.map((c) => `Clamped ${c}`), ...ignored.map((m) => `Ignored: ${m}`), ...clamped.map((c) => `Clamped ${c}`)];
 
 const wasm = await Module();
 wasm.setup();

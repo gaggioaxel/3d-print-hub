@@ -24,7 +24,7 @@ for the solid geometry). The built page is a single self-contained HTML file tha
 ### Features
 
 - **Outer box**: width, depth and height, wall thickness, corner radius, edge fillet, optional wavy (fluted) walls.
-- **Hinge with exactly 4 joints** (fewer, down to 2, on very narrow boxes), each a fixed-size unit that does not
+- **Hinge with 4 joints** (fewer, down to 2, on very narrow boxes), each a fixed-size unit that does not
   grow with the box, spread evenly along the back edge. Two types:
   - **Print-in-place** (default): base | lid | base knuckles with a built-in pin. The box STL comes out in print
     pose: lid opened 180° and lying flat on the bed next to the base.
@@ -82,7 +82,7 @@ for the solid geometry). The built page is a single self-contained HTML file tha
 
 A parametric, 3D-printable **protective phone case** fitted to the exact phone: sizes come from Apple's
 dimensional drawings (iPhone 12 mini, iPhone XR). Cutouts for the rear camera (kept below the back face by a thicker flat back), the side
-buttons (open slots, or a thin flexible wall with a bump over the buttons) and the Lightning port / speaker, a screen lip that
+buttons (a wall resting just above the buttons with a bump, pressed through, or open slots) and the Lightning port / speaker, a screen lip that
 rises above the glass but never touches it (underside chamfered, no supports), optional corner bumpers (solid or hollow, adjustable coverage) and back/side patterns. The STL comes out
 in print pose: back on the bed, opening up.
 
@@ -108,17 +108,22 @@ The old `cameraRing` parameter was removed (it lifted the case off the bed): unk
 | `back` | back plate thickness (mm); raised automatically by `protectCamera` when the camera needs more | 0.8..4 | 1.4 |
 | `clearance` | gap to the phone (mm) | 0.1..1 | 0.3 |
 | `lip` | lip height above the glass (mm) | 0.6..3 | 1.2 |
+| `topRound` | rounding of the two top edges of the lip, outside and towards the screen (mm) | 0..2 | 1 |
 | `cameraMargin` | camera opening margin (mm) | 0.3..2 | 1 |
 | `protectCamera` | 1/0: thicker flat back so the camera sits below the back face (the 12 mini may leave the 2.1 mm MagSafe limit: the page warns) | 1 or 0 | 1 |
 | `cameraRecess` | camera recess below the back face (mm) | 0..1.5 | 0.4 |
-| `buttons` | `cutout` (open slots) or `cover` (flexible wall + bump, TPU) | | `cutout` |
+| `buttons` | `cover` (the wall rests just above the button, pressed through, with a bump; TPU) or `cutout` (open slots) | | `cover` |
+| `buttonGap` | covers: air between the button and the inside of the cover (mm) | 0..1 | 0.1 |
 | `buttonMargin` | cutout margin around buttons (mm) | 0.2..1.5 | 0.5 |
-| `bumper` | corner bumper thickness (mm, 0 = none) | 0..3 | 0 |
+| `portPillars` | width of the two posts either side of the port that close the bottom opening (mm, 0 = open slot) | 0..3 | 3 |
+| `portClearance` | room between the port opening and each post, for the cable plug (mm) | 0.5..3 | 2 |
+| `grille` | speaker / mic openings: `holes` (one arched opening per hole, posts between: nothing sags) or `slot` | | `holes` |
+| `bumper` | how far the corners stick out (mm, 0 = none); with hollow bumpers also the air chamber width | 0..6 | 4 |
 | `bumperAngle` | corner coverage: degrees of each corner arc, centred on the diagonal, smooth taper | 5..90 | 90 |
 | `bumperEdge` | bumper ends: `smooth` (long taper) or `sharp` (short shoulder, vertical end faces) | | `smooth` |
 | `bumperEdgeAngle` | sharp ends: angle between the end face and the side wall (90 = square step) | 30..90 | 80 |
-| `bumperStyle` | `solid` or `hollow` (closed air pocket, softer, best in TPU; falls back to solid with a warning when too thin) | | `solid` |
-| `bumperShell` | hollow bumpers: material around the pocket (mm) | 0.8..2 | 1 |
+| `bumperStyle` | `solid` or `hollow` (sealed air chamber that cushions impacts, best in TPU; falls back to solid with a warning when too thin) | | `hollow` |
+| `bumperShell` | hollow bumpers: material around the air chamber (mm) | 0.8..2 | 0.8 |
 | `backPattern` | `none` `hex` `circles` `diamonds` `squares` `triangles` `lines` `waves` | | `none` |
 | `backPatternMode` | `through` (holes) or `relief` (engraved into the outer back face) | | `through` |
 | `backPatternSize`, `backPatternWeb`, `backPatternDepth` | cell size, material between cells, relief depth (mm) | 3..20, 1.2..6, 0.2..1.5 | 6, 1.6, 0.6 |

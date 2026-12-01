@@ -19,7 +19,7 @@ Per-tool instructions follow; tool pages are static, so a URL is enough to hand 
 
 # Hinged Box
 
-A web page that generates a 3D-printable box: hinge with exactly 4 joints (print-in-place or snap-on
+A web page that generates a 3D-printable box: hinge with 4 joints (2 on very narrow boxes) (print-in-place or snap-on
 clip, no hardware), snap latch, and a separate insert with compartments. Everything runs in the browser; the user downloads STL files.
 Page: https://gaggioaxel.github.io/3d-print-hub/box/
 
@@ -163,17 +163,22 @@ More phones are added as entries in `src/phone-case/phones.js`.
 | back | back plate thickness (flat). With protectCamera on the effective back is raised to cameraTop - clearance + cameraRecess if that is more (12 mini: MagSafe allows 2.1 or less; the page warns above) | 0.8..4 | 1.4 |
 | clearance | gap between phone and case on every side (TPU 0.2-0.3, rigid 0.4+) | 0.1..1 | 0.3 |
 | lip | lip top height above the glass (raised automatically if too low for the support-free chamfer; never covers the glass) | 0.6..3 | 1.2 |
+| topRound | rounding of the two top edges of the lip: the outer one, and the one facing the screen (an elliptic slope that keeps the lip height and the hook) | 0..2 | 1 |
 | cameraMargin | camera opening margin around the camera plateau | 0.3..2 | 1 |
 | protectCamera | 1/0: thicken the whole back (still flat, prints back-down without supports) so the highest point of the camera (lens glass on the 12 mini 1.51 mm, turret on the XR 1.56 mm) ends up cameraRecess below the outer back face | 1 or 0 | 1 |
 | cameraRecess | how far the camera sits below the outer back face (protectCamera). On the 12 mini a deeper recess can push the back over 2.1 mm and weaken MagSafe: your choice | 0..1.5 | 0.4 |
-| buttons | `cutout` (open slots) or `cover` (thin flexible wall with a bump over volume and side buttons, for TPU; the silent switch is always cut out) | cutout or cover | cutout |
+| buttons | `cover` (the case wall rests just above volume and side buttons, with a bump, and they are pressed through it; for TPU; the silent switch is always cut out) or `cutout` (open slots; the buttons stay recessed in the wall, hard to press) | cover or cutout | cover |
+| buttonGap | covers: air between the top of each button and the inside of the cover (0 = touching) | 0..1 | 0.1 |
 | buttonMargin | cutout margin around each button | 0.2..1.5 | 0.5 |
-| bumper | corner bumpers: extra wall thickness at the four corners (0 = none) | 0..3 | 0 |
+| portPillars | posts beside the port: width of the two posts that close the bottom opening on each side of the Lightning port, tying the back to the lip; they may cover the two screws and narrow by themselves to stay 0.3 mm from the microphone / speaker holes (0 = open slot) | 0..3 | 3 |
+| portClearance | posts beside the port: free room between the port opening and each post, for the cable plug | 0.5..3 | 2 |
+| grille | speaker and microphone openings: `holes` (one opening with an arched top per hole and thin posts in between, so no long bridge sags when printing back-down; the posts can be cut away) or `slot` (one long slot per row) | holes or slot | holes |
+| bumper | corner bumpers: how far the four corners stick out past the side wall (0 = none); with hollow bumpers this is also the width of the air chamber | 0..6 | 4 |
 | bumperAngle | corner coverage: angular sweep (degrees) of each corner arc that gets the thickness, centred on the 45 degree diagonal (90 = whole arc, 5 = small pad at the tip); the ends taper smoothly unless bumperEdge is sharp | 5..90 | 90 |
 | bumperEdge | `smooth` or `sharp`: smooth ends fade into the wall over a long ramp (pointed look from above); sharp ends stop with a short shoulder where the end face turns back towards the wall (vertical faces, no supports), keeping the reinforcement concentrated on the corner | smooth or sharp | smooth |
 | bumperEdgeAngle | sharp ends only: angle in top view between the end face and the side wall (90 = square step, smaller = steeper chamfer and a longer end) | 30..90 | 80 |
-| bumperStyle | `solid` or `hollow`: a closed air pocket inside each bumper (diamond cross-section, 45 degree roof, no supports): softer and absorbs impacts better, best in TPU. Falls back to solid with a warning if bumper + wall is under 2 x shell + 0.8 mm or the coverage is too small (about 20+ degrees needed) | solid or hollow | solid |
-| bumperShell | hollow bumpers: material left around the pocket on every side | 0.8..2 | 1 |
+| bumperStyle | `solid` or `hollow`: a sealed air chamber inside each bumper (vertical sides, 45 degree roof, no supports, nearly the full case height): the air cushions the impact, best in TPU. Falls back to solid with a warning if bumper + wall is under 2 x shell + 0.8 mm or the coverage is too small (about 20+ degrees needed) | solid or hollow | hollow |
+| bumperShell | hollow bumpers: material left around the air chamber on every side | 0.8..2 | 0.8 |
 | backPattern | `none`, `hex`, `circles`, `diamonds`, `squares`, `triangles`, `lines`, `waves` | enum | none |
 | backPatternMode | `through` (holes through the back plate, no overhangs) or `relief` (engraved into the outer back face; keep cells at 10 mm or less, the pocket ceiling is bridged) | through or relief | through |
 | backPatternSize | cell size: hole width/diameter or stripe width | 3..20 | 6 |

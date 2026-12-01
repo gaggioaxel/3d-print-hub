@@ -17,7 +17,7 @@ export function phoneParamLines() {
     lines.push(`- ${k}: ${n.description}, ${n.unit === 'deg' ? 'degrees' : 'mm'}, ${n.min}..${n.max}, default ${n.default}`);
   }
   for (const k of BOOLS) lines.push(`- ${k}: ${s.boolean[k].description}; 1 or 0, default ${DEFAULTS[k] ? 1 : 0}`);
-  lines.push(`- buttons: ${BUTTON_STYLES.join(' | ')}, default ${DEFAULTS.buttons} (cutout = open slots; cover = thin flexible wall with a bump over volume and side buttons, meant for TPU; the silent switch is always cut out)`);
+  lines.push(`- buttons: ${BUTTON_STYLES.join(' | ')}, default ${DEFAULTS.buttons} (cover = the case wall rests buttonGap mm above volume and side buttons, with a bump, and they are pressed through it, meant for TPU; cutout = open slots where the buttons stay recessed in the wall; the silent switch is always cut out)`);
   for (const k of Object.keys(ENUMS).filter((x) => x !== 'buttons')) lines.push(`- ${k}: ${ENUMS[k].join(' | ')}, default ${DEFAULTS[k]} (${s.enum[k].description})`);
   return lines;
 }
@@ -59,6 +59,6 @@ export function phoneCasePrompt(p, baseUrl = PHONE_CASE_URL) {
     `Open the link, then run in the page: await phoneCase.ready; phoneCase.setParams({model:'iphone-xr', wall:2}) (returns info); phoneCase.getInfo() (sizes, weights, warnings); phoneCase.getSTL('case',{format:'base64'}) returns an STL; phoneCase.download() saves it.`,
     '',
     'BEFORE PROPOSING A LINK, ASK ME',
-    '- Which phone model? Will I print it in TPU or in a rigid filament (PLA/PETG)? Do I want the side buttons open (cutout) or covered (cover, TPU only)? Do I want the camera protected (thicker back, camera below the back face; on the 12 mini that may weaken MagSafe), corner bumpers (solid or hollow, TPU) and how far around the corner, and a back and/or side pattern (through holes or engraved)?',
+    '- Which phone model? Will I print it in TPU or in a rigid filament (PLA/PETG)? Do I want the side buttons covered (cover, pressed through, TPU) or open (cutout)? Do I want the camera protected (thicker back, camera below the back face; on the 12 mini that may weaken MagSafe), corner bumpers (solid or hollow, TPU) and how far around the corner, and a back and/or side pattern (through holes or engraved)?',
   ].join('\n');
 }

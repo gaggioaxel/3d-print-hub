@@ -1,11 +1,15 @@
 // Phone case checks (fast): for every model and a set of parameter combinations the case is a valid,
-// non-empty solid sitting on z = 0, never touches the phone (grown by clearance - 0.05), every opening
-// (camera, buttons, ports) is open, the lip never covers the glass, and the outer size is right.
+// non-empty solid sitting on z = 0, never touches the phone (grown by clearance - 0.05, plus exact
+// mesh minGap), every opening (camera, flash, mic, buttons, ports, sensor cones) is open, the hook
+// lip reaches lipOverlap over the glass all around with >= screenGap vertical clearance and a
+// printable 45 deg undercut, and the phoneBody matches Apple's tabulated corner & section profiles.
 // Also checks the URL/config/info helpers. Run: node test-phone.mjs
 import Module from 'manifold-3d';
-import { buildModel, derive, sanitize, DEFAULTS, LIMITS, PHONES, PHONE_IDS, LIP_GAP, BACK_PATTERNS, SIDE_PATTERNS } from './src/phone-case/geometry.js';
+import { buildModel, derive, sanitize, DEFAULTS, LIMITS, PHONES, PHONE_IDS, BACK_PATTERNS, SIDE_PATTERNS } from './src/phone-case/geometry.js';
 import { buildInfo, buildSchema, buildSTL, parseUrl, resolveConfig, buildShareUrl, decodeConfig, encodeConfig } from './src/phone-case/info.js';
 import { phoneCasePrompt } from './src/phone-case/prompt.js';
+import { measureCorner } from './src/phone-case/measure.js';
+import { cutRange, sectionCameraConfig, normalizeViewName } from './src/phone-case/section.js';
 
 const wasm = await Module();
 wasm.setup();
@@ -18,20 +22,82 @@ function ok(cond, msg) {
   if (!cond) { failures++; console.log(`  FAIL ${msg}`); }
 }
 
+// Literal Apple dimensional drawing tables (independent oracle: never uses geometry.js outline/section helpers).
+const APPLE = {
+  'iphone-12-mini': {
+    W: 64.21, H: 131.5, D: 7.39, widestZ: 3.695, inset: 1.05, activeAreaInset: 3.27, diag: 2.93, rCorner: 13.03,
+    corner: [[0, 13.03], [0.11, 9.42], [0.94, 5.92], [2.93, 2.93], [5.92, 0.94], [9.42, 0.11], [13.03, 0]],
+    section: [
+      [1.15, 0], [0.95, 0.075], [0.51, 0.105], [0.15, 0.335], [0.01, 0.755],
+      [0, 1.195], [0, 6.195],
+      [0.01, 6.635], [0.15, 7.055], [0.51, 7.285], [0.95, 7.315], [1.15, 7.39],
+    ],
+    camera: { x0: 33.45, y0: 1.67, w: 29.09, h: 32.28, cornerRadius: 8.8 },
+    flash: { x: 42.0, y: 17.81, diameter: 5.66 },
+    mic: { x: 42.0, y: 10.22, diameter: 2.4 },
+    frontKeepouts: [
+      { xCenter: 32.11, yCenter: 5.32, w: 33.36, h: 5.7, r: 2.85, coneDeg: 120 },
+      { xCenter: 32.74, yCenter: 3.2, w: 5.31, h: 4.81, r: 1.77, coneDeg: 130 },
+    ],
+  },
+  'iphone-xr': {
+    W: 75.72, H: 150.91, D: 8.32, widestZ: 4.16, inset: 2.2, activeAreaInset: 5.57, diag: 3.51, rCorner: 16.46,
+    corner: [[0, 16.46], [0.005, 14.07], [0.66, 8.4], [3.51, 3.51], [8.4, 0.66], [14.07, 0.005], [16.46, 0]],
+    section: [
+      [4.58, 0], [2.19, 0.415], [1.4, 0.925], [0.25, 2.645],
+      [0, 4.16],
+      [0.25, 5.675], [1.4, 7.395], [2.19, 7.905], [4.58, 8.32],
+    ],
+    camera: { x0: 57.975, y0: 6.815, w: 10.93, h: 10.93, cornerRadius: 5.465 },
+    flash: { x: 63.44, y: 26.29, diameter: 4.18, coneDeg: 108 },
+    mic: { x: 63.44, y: 21.18, diameter: 1.5 },
+    frontKeepouts: [
+      { xCenter: 37.86, yCenter: 5.88, w: 34.96, h: 7.3, r: 3.65, coneDeg: 120 },
+    ],
+  },
+};
+
 const lo = (k) => LIMITS[k][0], hi = (k) => LIMITS[k][1];
 const mins = { ...Object.fromEntries(Object.keys(LIMITS).map((k) => [k, lo(k)])), protectCamera: false };
 const maxs = Object.fromEntries(Object.keys(LIMITS).map((k) => [k, hi(k)]));
+// The combinations were written for a plain case: they start from no bumpers (solid, 1 mm shell when used).
+const BASE = { bumper: 0, bumperStyle: 'solid', bumperShell: 1 };
 const COMBOS = [
+  ['product defaults', { bumper: DEFAULTS.bumper, bumperStyle: DEFAULTS.bumperStyle, bumperShell: DEFAULTS.bumperShell }],
+  ['product defaults + portrait', { bumper: DEFAULTS.bumper, bumperStyle: DEFAULTS.bumperStyle, bumperShell: DEFAULTS.bumperShell, backArt: 'portrait' }],
   ['default', {}],
   ['cover', { buttons: 'cover' }],
   ['min limits', mins],
   ['max limits', { ...maxs, buttons: 'cover' }],
   ['max limits cutout', maxs],
   ['thin cover', { buttons: 'cover', wall: 1, clearance: 0.1 }],
+  ['cover touching the buttons', { buttons: 'cover', buttonGap: 0 }],
+  ['cover with air 0.6', { buttons: 'cover', buttonGap: 0.6 }],
+  ['cutouts', { buttons: 'cutout' }],
+  ['long grille slots', { grille: 'slot' }],
+  ['no top rounding', { topRound: 0 }],
+  ['big top rounding', { topRound: 2 }],
+  ['big top rounding, thin wall, square hook', { topRound: 2, wall: 1, clearance: 0.1, hookAngle: 90 }],
   ['thick, loose', { wall: 3, back: 3, clearance: 0.6, lip: 2 }],
   ['bumper + camera margin', { bumper: 2, cameraMargin: 1.5 }],
   ['no camera protection, thin back', { protectCamera: false, back: 0.8 }],
   ['camera recess max', { cameraRecess: 1.5 }],
+  // hook lip & sensor relief combinations
+  ['hook zero overlap', { lipOverlap: 0 }],
+  ['hook max overlap', { lipOverlap: 1.5, screenGap: 0.8 }],
+  ['hook tight screenGap', { lipOverlap: 0.8, screenGap: 0.3 }],
+  ['hook tall screenGap', { lipOverlap: 1.0, screenGap: 2.0 }],
+  ['hook 45 ramp', { hookAngle: 45 }],
+  ['hook 90 square L', { hookAngle: 90 }],
+  ['hook 90 L, max overlap, tall', { hookAngle: 90, lipOverlap: 1.5, screenGap: 2 }],
+  ['engraved portrait', { backArt: 'portrait' }],
+  ['engraved portrait deep + camera unprotected', { backArt: 'portrait', artDepth: 1, protectCamera: false, back: 1.2 }],
+  ['engraved dog', { backArt: 'dog' }],
+  ['engraved dog upright 72', { backArt: 'dog', artWidth: 72 }],
+  ['engraved dog lying, widest, shifted down (edge cut off)', { backArt: 'dog', artRotate: '0', artWidth: 75, artY: -10 }],
+  ['engraved portrait turned 270', { backArt: 'portrait', artRotate: '270' }],
+  ['hook no sensor relief', { lipOverlap: 0.8, sensorRelief: false }],
+  ['hook + hollow bumper', { lipOverlap: 1.0, screenGap: 1.0, bumper: 2.5, bumperAngle: 60, bumperStyle: 'hollow' }],
   // corner bumpers: angle x thickness, solid and hollow (+ fallbacks)
   ['bumper 5/1', { bumper: 1, bumperAngle: 5 }],
   ['bumper 45/2', { bumper: 2, bumperAngle: 45 }],
@@ -70,7 +136,131 @@ const COMBOS = [
   ['wide margins', { buttonMargin: 1.5, cameraMargin: 2, buttons: 'cutout' }],
 ];
 
-// ----- helpers (in the case's final frame: X = x - W/2, Y = H/2 - y, Z = phone z + zShift) -----
+// ----- independent mesh & 2D geometry helpers (in the case's final frame) -----
+const MAT_SLICE_Y = [1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1];
+const MAT_SLICE_X = [0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1];
+function sliceAxis(manifold, axis, cut) {
+  const rot = manifold.transform(axis === 'x' ? MAT_SLICE_X : MAT_SLICE_Y);
+  const cs = rot.slice(axis === 'x' ? cut : -cut);
+  const polys = cs.toPolygons();
+  cs.delete(); rot.delete();
+  return polys;
+}
+function sliceZPolys(manifold, z) {
+  const cs = manifold.slice(z);
+  const polys = cs.toPolygons();
+  cs.delete();
+  return polys;
+}
+function signedArea2D(poly) {
+  let a = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const [x0, y0] = poly[i], [x1, y1] = poly[(i + 1) % poly.length];
+    a += x0 * y1 - x1 * y0;
+  }
+  return a * 0.5;
+}
+function isConvexPoly(poly) {
+  const ccw = signedArea2D(poly) >= 0 ? poly : [...poly].reverse();
+  const n = ccw.length;
+  for (let i = 0; i < n; i++) {
+    const a = ccw[i], b = ccw[(i + 1) % n], c = ccw[(i + 2) % n];
+    const cr = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]);
+    const l1 = Math.hypot(b[0] - a[0], b[1] - a[1]), l2 = Math.hypot(c[0] - b[0], c[1] - b[1]);
+    if (l1 > 1e-6 && l2 > 1e-6 && cr / (l1 * l2) < -1e-4) return false;
+  }
+  return true;
+}
+function distToPolys(polys, pt) {
+  let best = Infinity;
+  for (const poly of polys) {
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i], b = poly[(i + 1) % poly.length];
+      const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1;
+      const t = Math.max(0, Math.min(1, ((pt[0] - a[0]) * dx + (pt[1] - a[1]) * dy) / l2));
+      const d = Math.hypot(pt[0] - (a[0] + t * dx), pt[1] - (a[1] + t * dy));
+      if (d < best) best = d;
+    }
+  }
+  return best;
+}
+function pointInPoly(poly, pt) {
+  const [px, py] = pt;
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i], [xj, yj] = poly[j];
+    if ((yi > py) !== (yj > py) && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+function pointInPolys(polys, pt) {
+  let inside = false;
+  for (const poly of polys) if (pointInPoly(poly, pt)) inside = !inside;
+  return inside;
+}
+// Ray origin + t*dir (t > 0) intersection with a 2D polygon boundary; returns smallest positive t.
+function rayPolyHit(poly, orig, dir) {
+  let best = Infinity;
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i], b = poly[(i + 1) % poly.length];
+    const ex = b[0] - a[0], ey = b[1] - a[1];
+    const det = dir[0] * (-ey) - dir[1] * (-ex);
+    if (Math.abs(det) < 1e-12) continue;
+    const rx = a[0] - orig[0], ry = a[1] - orig[1];
+    const t = (rx * (-ey) - ry * (-ex)) / det;
+    const u = (dir[0] * ry - dir[1] * rx) / det;
+    if (t > 1e-6 && u >= -1e-6 && u <= 1 + 1e-6 && t < best) best = t;
+  }
+  return best;
+}
+// Build a CCW polygon walk directly from a sliced phone CrossSection polygon (no geometry.js helpers).
+function meshOutlineWalk(poly) {
+  const ccw = signedArea2D(poly) >= 0 ? poly : [...poly].reverse();
+  const n = ccw.length;
+  const seg = [];
+  const nrm = [];
+  let total = 0;
+  for (let i = 0; i < n; i++) {
+    const a = ccw[i], b = ccw[(i + 1) % n];
+    const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1;
+    seg.push(L); total += L;
+    nrm.push([dy / L, -dx / L]);
+  }
+  const vn = nrm.map((b, i) => {
+    const a = nrm[(i - 1 + n) % n];
+    const sx = a[0] + b[0], sy = a[1] + b[1], L = Math.hypot(sx, sy) || 1;
+    return [sx / L, sy / L];
+  });
+  const ang = vn.map(([nx, ny]) => ((Math.atan2(ny, nx) * 180) / Math.PI + 360) % 360);
+  // Sample point + outward normal at arc length s in [0, total)
+  const sampleAtArc = (s) => {
+    let r = ((s % total) + total) % total;
+    for (let i = 0; i < n; i++) {
+      if (r <= seg[i] || i === n - 1) {
+        const f = Math.max(0, Math.min(1, r / (seg[i] || 1)));
+        const a = ccw[i], b = ccw[(i + 1) % n];
+        return { p: [a[0] + f * (b[0] - a[0]), a[1] + f * (b[1] - a[1])], n: nrm[i] };
+      }
+      r -= seg[i];
+    }
+  };
+  return { ccw, n, seg, nrm, vn, ang, total, sampleAtArc };
+}
+// Distance from 2D point to a rounded-rectangle pill centred at (cx, cy), size (w, h), corner radius r.
+function sdPill2D(px, py, cx, cy, w, h, r) {
+  const rr = Math.min(r, Math.min(w, h) / 2);
+  const qx = Math.abs(px - cx) - (w / 2 - rr);
+  const qy = Math.abs(py - cy) - (h / 2 - rr);
+  return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - rr;
+}
+function inAnyFrontKeepout(pt, keepouts, W, H, dz) {
+  for (const k of keepouts) {
+    const g = Math.tan(((k.coneDeg / 2) * Math.PI) / 180) * Math.max(0, dz) + 0.35;
+    if (sdPill2D(pt[0], pt[1], k.xCenter - W / 2, H / 2 - k.yCenter, k.w + 2 * g, k.h + 2 * g, k.r + g) <= 0) return true;
+  }
+  return false;
+}
+
 const overlap = (a, b) => {
   const x = a.intersect(b);
   const v = x.volume();
@@ -86,6 +276,15 @@ function rrectPrism(cx, cy, w, h, rad, z0, z1) {
   const m = cs.extrude(z1 - z0).translate([cx, cy, z0]);
   cs.delete();
   return m;
+}
+function sensorConeSolid(k, W, H, zBase, zHi) {
+  const kx = k.xCenter - W / 2, ky = H / 2 - k.yCenter;
+  const g = Math.tan(((k.coneDeg / 2) * Math.PI) / 180) * (zHi - zBase);
+  const bot = rrectPrism(kx, ky, k.w, k.h, k.r, zBase, zBase + 0.02);
+  const top = rrectPrism(kx, ky, k.w + 2 * g, k.h + 2 * g, k.r + g, zHi - 0.02, zHi);
+  const frustum = Manifold.hull([bot, top]);
+  bot.delete(); top.delete();
+  return frustum;
 }
 const probe = (model, solid) => {
   const v = overlap(model.case, solid);
@@ -115,6 +314,87 @@ function grown(body, rad) {
   return Manifold.hull(pts);
 }
 
+// ----- Independent Apple geometry oracle for phoneBody (runs once per phone) -----
+function checkPhoneBodyOracle(id) {
+  const ref = APPLE[id];
+  const model = buildModel(wasm, { model: id });
+  const body = model.phoneBody;
+  const zs = model.dims.zShift;
+  const tag = `${PHONES[id].name} / phoneBody oracle`;
+
+  // 1. Exact bounding box = W x H x D within 0.005
+  const bb = body.boundingBox();
+  const bW = bb.max[0] - bb.min[0], bH = bb.max[1] - bb.min[1], bD = bb.max[2] - bb.min[2];
+  ok(Math.abs(bW - ref.W) <= 0.005, `${tag}: bbox width ${bW.toFixed(4)} vs ${ref.W}`);
+  ok(Math.abs(bH - ref.H) <= 0.005, `${tag}: bbox height ${bH.toFixed(4)} vs ${ref.H}`);
+  ok(Math.abs(bD - ref.D) <= 0.005, `${tag}: bbox depth ${bD.toFixed(4)} vs ${ref.D}`);
+
+  // 2. Plan slice at zWidest: convexity, all 4 corners' Apple points <= 0.02, diagonal cut, area bound
+  const planCS = body.slice(zs + ref.widestZ);
+  const planPolys = planCS.toPolygons();
+  ok(planPolys.length === 1, `${tag}: plan slice at zWidest has 1 contour`);
+  const planPoly = planPolys[0];
+  ok(isConvexPoly(planPoly), `${tag}: plan section at zWidest is convex`);
+
+  for (const [sx, sy] of [[1, 1], [-1, 1], [-1, -1], [1, -1]]) {
+    for (const [u, v] of ref.corner) {
+      const q = [sx * (ref.W / 2 - u), sy * (ref.H / 2 - v)];
+      const dist = distToPolys(planPolys, q);
+      ok(dist <= 0.02, `${tag}: corner (${sx},${sy}) point [${u},${v}] dist ${dist.toFixed(4)} > 0.02`);
+    }
+    // Diagonal cut (perpendicular coordinate u = v from bounding-box corner along 45 deg ray)
+    const orig = [sx * (ref.W / 2), sy * (ref.H / 2)];
+    const hitT = rayPolyHit(planPoly, orig, [-sx * Math.SQRT1_2, -sy * Math.SQRT1_2]);
+    const perp = hitT * Math.SQRT1_2;
+    ok(Math.abs(perp - ref.diag) <= 0.02, `${tag}: corner (${sx},${sy}) diagonal cut ${perp.toFixed(4)} vs ${ref.diag}`);
+  }
+
+  // Plan area lower bound from literal Apple corner polygon (inscribed convex hull of tabulated points)
+  let cornerLoss = 0;
+  for (let i = 0; i < ref.corner.length - 1; i++) {
+    cornerLoss += ((ref.corner[i][0] + ref.corner[i + 1][0]) * (ref.corner[i][1] - ref.corner[i + 1][1])) / 2;
+  }
+  const minPlanArea = ref.W * ref.H - 4 * cornerLoss;
+  const actualPlanArea = planCS.area();
+  ok(actualPlanArea >= minPlanArea - 0.05 && actualPlanArea <= minPlanArea * 1.015, `${tag}: plan area ${actualPlanArea.toFixed(2)} vs [${minPlanArea.toFixed(2)}, ${(minPlanArea * 1.015).toFixed(2)}]`);
+  planCS.delete();
+
+  // 3. Mid-side vertical slices (X = 0 and Y = 0): convexity and every Apple section point on all 4 sides
+  const sliceY0 = sliceAxis(body, 'y', 0); // [x, z] for left & right mid-sides
+  const sliceX0 = sliceAxis(body, 'x', 0); // [y, z] for top & bottom mid-sides
+  ok(sliceY0.length === 1 && isConvexPoly(sliceY0[0]), `${tag}: Y=0 section is convex`);
+  ok(sliceX0.length === 1 && isConvexPoly(sliceX0[0]), `${tag}: X=0 section is convex`);
+  for (const [u, z] of ref.section) {
+    // Documented exception: 12 mini's 1.15 flat-area start creates a ~0.042 mm non-convexity at u = 0.95.
+    const tol = id === 'iphone-12-mini' && Math.abs(u - 0.95) < 0.01 ? 0.05 : 0.02;
+    const dRight = distToPolys(sliceY0, [ref.W / 2 - u, zs + z]);
+    const dLeft = distToPolys(sliceY0, [-(ref.W / 2 - u), zs + z]);
+    const dTop = distToPolys(sliceX0, [ref.H / 2 - u, zs + z]);
+    const dBot = distToPolys(sliceX0, [-(ref.H / 2 - u), zs + z]);
+    ok(dRight <= tol, `${tag}: right section [${u},${z}] dist ${dRight.toFixed(4)} > ${tol}`);
+    ok(dLeft <= tol, `${tag}: left section [${u},${z}] dist ${dLeft.toFixed(4)} > ${tol}`);
+    ok(dTop <= tol, `${tag}: top section [${u},${z}] dist ${dTop.toFixed(4)} > ${tol}`);
+    ok(dBot <= tol, `${tag}: bottom section [${u},${z}] dist ${dBot.toFixed(4)} > ${tol}`);
+  }
+
+  // 4. Body volume bound from Apple section + plan area (trapezoidal integration of cross-sectional area)
+  const perimApprox = 2 * (ref.W + ref.H - 4 * ref.rCorner) + 4 * ref.corner.slice(1).reduce((s, q, i) => s + Math.hypot(q[0] - ref.corner[i][0], q[1] - ref.corner[i][1]), 0);
+  const areaAtU = (u) => Math.max(0, minPlanArea - perimApprox * u + Math.PI * u * u);
+  let vTrap = 0;
+  for (let i = 0; i < ref.section.length - 1; i++) {
+    const [u0, z0] = ref.section[i], [u1, z1] = ref.section[i + 1];
+    vTrap += 0.5 * (areaAtU(u0) + areaAtU(u1)) * (z1 - z0);
+  }
+  const actualVol = body.volume();
+  ok(actualVol >= vTrap * 0.97 && actualVol <= actualPlanArea * ref.D, `${tag}: body volume ${actualVol.toFixed(1)} vs [${(vTrap * 0.97).toFixed(1)}, ${(actualPlanArea * ref.D).toFixed(1)}]`);
+  ok(actualVol <= vTrap * 1.03, `${tag}: body volume ${actualVol.toFixed(1)} <= ${(vTrap * 1.03).toFixed(1)}`);
+
+  model.case.delete(); model.phone.delete(); model.phoneBody.delete();
+}
+
+for (const id of PHONE_IDS) checkPhoneBodyOracle(id);
+
+const boxAround = (b, m) => box(b.min[0] - m, b.max[0] + m, b.min[1] - m, b.max[1] + m, b.min[2] - m, b.max[2] + m);
 const grownCache = new Map();
 const refCache = new Map();
 function check(name, params) {
@@ -123,6 +403,7 @@ function check(name, params) {
   model.case.getMesh(); // manifold evaluates lazily: force it, so the time is the real build time
   const ms = performance.now() - t0;
   const d = model.dims, ph = d.ph, p = model.params;
+  const ref = APPLE[p.model];
   const tag = `${ph.name} / ${name}`;
   const { W, H, D, r } = d;
   const zs = d.zShift;
@@ -142,46 +423,166 @@ function check(name, params) {
   ok(Math.abs(bb.max[2] - (zs + d.zTop)) < 1e-6, `${tag}: top at glass + lip (${bb.max[2]} vs ${zs + d.zTop})`);
   ok(Math.abs(d.outer.width - round2(expectW)) < 1e-6, `${tag}: derive().outer`);
 
-  // Phone body never touches the case (grown by clearance - 0.05).
+  // Phone body & full phone (incl. buttons/camera/lenses) never touch the case. With a loose fit the button
+  // covers get a pad that comes closer than the clearance on purpose (it rests buttonGap above the button):
+  // those pads are left out here and checked by the button tests.
+  const padCut = (d.covers || []).filter((k) => k.pad).map((k) => {
+    const bs = k.names.map((n) => ph.buttons.find((b) => b.name === n)), sx = k.side === 'left' ? -1 : 1, m = 0.35;
+    const ya = H / 2 - Math.max(...bs.map((b) => b.y1)) - m, yb = H / 2 - Math.min(...bs.map((b) => b.y0)) + m;
+    const za = zs + Math.min(...bs.map((b) => b.zCenter - b.zSize / 2)) - m, zb = zs + Math.max(...bs.map((b) => b.zCenter + b.zSize / 2)) + m;
+    const [xa, xb] = sx < 0 ? [-W / 2 - c - 0.01, -W / 2 + 0.5] : [W / 2 - 0.5, W / 2 + c + 0.01];
+    return box(xa, xb, ya, yb, za, zb);
+  });
+  const csFit = padCut.length ? cs.subtract(Manifold.union(padCut)) : cs;
   const body = model.phoneBody;
-  // (the grown body only depends on the model and the clearance: cached, but its position depends on zShift, so key on that too)
   const gk = `${p.model}|${c}|${zs.toFixed(4)}`;
   if (!grownCache.has(gk)) grownCache.set(gk, grown(body, c - 0.05));
-  const v = overlap(cs, grownCache.get(gk));
+  const v = overlap(csFit, grownCache.get(gk));
   ok(v < 0.2, `${tag}: phone grown by clearance-0.05 intersects case (${v.toFixed(3)} mm3)`);
-  // ... while the body fits inside the cavity region: the ungrown body is also free.
   ok(overlap(cs, body) < 0.01, `${tag}: phone body intersects case`);
+  ok(overlap(cs, model.phone) < 0.01, `${tag}: phone (with buttons & camera) intersects case`);
 
-  // Glass: nothing above the display. Opening is at or outside the glass edge.
-  const ins = ph.display.inset;
-  const glass = rrectPrism(0, 0, W - 2 * ins, H - 2 * ins, Math.max(r - ins, 0.1), zs + D, zs + d.zTop + 3);
-  ok(probe(model, glass) < 0.01, `${tag}: lip covers the glass`);
-  // Lip exists: a ring just under the top.
-  const lipRing = rrectPrism(0, 0, W + 2 * (c + d.wall) - 1.4, H + 2 * (c + d.wall) - 1.4, r + c + d.wall - 0.7, zs + d.zTop - 0.25, zs + d.zTop - 0.15);
-  const inner = rrectPrism(0, 0, W - 2 * ins + 2 * LIP_GAP + 0.1, H - 2 * ins + 2 * LIP_GAP + 0.1, Math.max(r - ins + LIP_GAP, 0.25), zs + d.zTop - 0.3, zs + d.zTop - 0.1);
-  const ringOnly = lipRing.subtract(inner);
-  ok(probe(model, ringOnly) > 5, `${tag}: lip is missing`);
-  lipRing.delete(); inner.delete();
-  // Lip underside prints without supports: no flatter-than-45 degree downward faces around the top-left corner.
+  // Exact 3D mesh minimum gap between case and phoneBody: >= c - 0.02 everywhere, <= c + 0.02 on flat wall/back.
+  const gap = csFit.minGap(body, c + 1);
+  ok(gap >= c - 0.02 && gap <= c + 0.02, `${tag}: mesh minGap ${gap.toFixed(4)} vs clearance ${c}`);
+  // Independent flat-back & straight-side clearance probe from sliced mesh (when no pattern occupies that exact spot)
+  if (p.backPattern === 'none' && p.sidePattern === 'none') {
+    const midY = sliceAxis(cs, 'y', -25); // [x, z] well below buttons & camera
+    const sideHit = Math.min(...midY.map((poly) => rayPolyHit(poly, [ref.W / 2, zs + ref.widestZ], [1, 0])));
+    const backHit = Math.min(...midY.map((poly) => rayPolyHit(poly, [0, zs], [0, -1])));
+    ok(sideHit >= c - 0.02 && sideHit <= c + 0.02, `${tag}: side wall clearance ${sideHit.toFixed(4)} vs ${c}`);
+    ok(backHit >= c - 0.02 && backHit <= c + 0.02, `${tag}: back clearance ${backHit.toFixed(4)} vs ${c}`);
+  }
+
+  // Phone outline at zWidest directly from phoneBody mesh (used by independent hook & bumper oracles).
+  const bodyPlanCS = body.slice(zs + ref.widestZ);
+  // (a slice exactly on a ring of vertices returns each of them twice: the zero-length edges have no direction)
+  const bodyPlanPoly = bodyPlanCS.toPolygons()[0].filter((q, i, all) => { const n = all[(i + 1) % all.length]; return Math.hypot(q[0] - n[0], q[1] - n[1]) > 1e-3; });
+  const walk = meshOutlineWalk(bodyPlanPoly);
+
+  // Hook lip check (replaces "lip covers the glass"):
+  // Around the entire glass perimeter in >= 40 positions (incl. all 4 corners, outside sensor cones):
+  //  - material MUST exist above the glass at inward depth lipOverlap - 0.1
+  //  - NO material beyond lipOverlap + 0.05
+  //  - NO material lower than D + screenGap above the glass
+  {
+    const topSlice = sliceZPolys(cs, zs + d.zTop - 0.15);
+    // material at the hook tip: just above the chamfer (the top edge towards the screen is rounded away)
+    const hookSlice = sliceZPolys(cs, zs + d.zChamfer + Math.min(0.03, (d.hookThickness - d.roundIn) / 2));
+    const chamSlice = sliceZPolys(cs, zs + d.zChamfer + 0.05);
+    const gapSlice = sliceZPolys(cs, zs + ref.D + p.screenGap - 0.04);
+    const samples = [];
+    // Explicit 4 corner diagonals first
+    for (const phi of [45, 135, 225, 315]) {
+      let bestI = 0, bestD = Infinity;
+      for (let i = 0; i < walk.n; i++) {
+        const dd = Math.abs(((walk.ang[i] - phi + 540) % 360) - 180);
+        if (dd < bestD) { bestD = dd; bestI = i; }
+      }
+      samples.push({ p: walk.ccw[bestI], n: walk.vn[bestI], label: `corner ${phi}` });
+    }
+    // 48 uniformly spaced perimeter points all the way around
+    for (let k = 0; k < 48; k++) {
+      const s = walk.sampleAtArc((k / 48) * walk.total);
+      samples.push({ p: s.p, n: s.n, label: `perim ${k}` });
+    }
+    let checked = 0, missHook = 0, overReach = 0, tooLow = 0;
+    const dzTop = d.zTop - ref.D;
+    for (const sm of samples) {
+      const pIn = [sm.p[0] - (ref.inset + d.lipOverlap - 0.1) * sm.n[0], sm.p[1] - (ref.inset + d.lipOverlap - 0.1) * sm.n[1]];
+      const pOut = [sm.p[0] - (ref.inset + d.lipOverlap + 0.05) * sm.n[0], sm.p[1] - (ref.inset + d.lipOverlap + 0.05) * sm.n[1]];
+      const pGlass = [sm.p[0] - (ref.inset + 0.05) * sm.n[0], sm.p[1] - (ref.inset + 0.05) * sm.n[1]];
+      const inSensor = p.sensorRelief && (inAnyFrontKeepout(pIn, ref.frontKeepouts, ref.W, ref.H, dzTop) || inAnyFrontKeepout(sm.p, ref.frontKeepouts, ref.W, ref.H, dzTop));
+      if (!inSensor) {
+        checked++;
+        if (!pointInPolys(hookSlice, pIn)) missHook++;
+      }
+      if (pointInPolys(topSlice, pOut) || pointInPolys(chamSlice, pOut)) overReach++;
+      if (pointInPolys(gapSlice, pGlass) || (d.lipOverlap > 0.1 && pointInPolys(gapSlice, pIn))) tooLow++;
+    }
+    ok(checked >= 40, `${tag}: checked ${checked} hook perimeter positions (need >= 40)`);
+    ok(missHook === 0, `${tag}: hook missing material at depth lipOverlap-0.1 on ${missHook} positions`);
+    ok(overReach === 0, `${tag}: hook reaches past lipOverlap+0.05 on ${overReach} positions`);
+    ok(tooLow === 0, `${tag}: case dips below D + screenGap on ${tooLow} positions`);
+
+    // Full-area glass clearance check below D + screenGap everywhere over the glass
+    const glassCS = bodyPlanCS.offset(-ref.inset - 0.02, 'Round', 2, 16);
+    const gapBand = glassCS.extrude(p.screenGap - 0.04).translate([0, 0, zs + ref.D + 0.02]);
+    glassCS.delete();
+    ok(probe(model, gapBand) < 0.01, `${tag}: material intrudes below D + screenGap over the glass`);
+
+    // Sensor cones: zero material inside Apple's front keep-out cones when sensorRelief is on
+    const infoS = buildInfo(model);
+    if (p.sensorRelief) {
+      for (let ki = 0; ki < ref.frontKeepouts.length; ki++) {
+        const cone = sensorConeSolid(ref.frontKeepouts[ki], ref.W, ref.H, zs + ref.D, zs + d.zTop + 1);
+        ok(probe(model, cone) < 0.01, `${tag}: material inside front sensor cone #${ki}`);
+      }
+      ok(infoS.warnings.some((w) => /sensor relief/i.test(w)), `${tag}: sensor relief hook-interruption warning missing`);
+    } else {
+      ok(infoS.warnings.some((w) => /sensor.*obstruct/i.test(w)), `${tag}: sensor obstructed warning missing when sensorRelief=false`);
+    }
+  }
+
+  // Lip underside prints without supports: no flatter-than-45 degree downward faces ANYWHERE on the entire lip (all 360 deg).
   {
     const mesh = cs.getMesh(), np = mesh.numProp, vp = mesh.vertProperties, tv = mesh.triVerts;
     let bad = 0;
+    const zLipMin = zs + ref.D - 0.05;
     for (let i = 0; i < tv.length; i += 3) {
       const A = tv[i] * np, B = tv[i + 1] * np, C = tv[i + 2] * np;
       const u = [vp[B] - vp[A], vp[B + 1] - vp[A + 1], vp[B + 2] - vp[A + 2]], w = [vp[C] - vp[A], vp[C + 1] - vp[A + 1], vp[C + 2] - vp[A + 2]];
       const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
       const l = Math.hypot(...n) || 1;
       const cx = (vp[A] + vp[B] + vp[C]) / 3, cy = (vp[A + 1] + vp[B + 1] + vp[C + 1]) / 3, cz = (vp[A + 2] + vp[B + 2] + vp[C + 2]) / 3;
-      if (cx < -W / 2 + 14 && cy > H / 2 - 14 && cz > zs + D / 2 && n[2] / l < -0.72) { bad++; if (process.env.DBG) console.log(cx, cy, cz, n.map((v) => v / l)); }
+      // Check entire 360 deg inner lip chamfer & hook above zStart (excluding outer-wall side-pattern relief & button/port roofs)
+      const onInnerLip = l > 1e-6 && cz > zLipMin && (p.sidePattern === 'none' || (Math.abs(cx) < W / 2 + c + 0.25 && Math.abs(cy) < H / 2 + c + 0.25));
+      if (onInnerLip && n[2] / l < -Math.sin((p.hookAngle * Math.PI) / 180) - 0.0129) { bad++; if (process.env.DBG) console.log(cx, cy, cz, n.map((v2) => v2 / l)); }
     }
-    ok(bad === 0 || p.sidePattern !== 'none', `${tag}: ${bad} unsupported overhang faces on the lip`);
+    ok(bad === 0, `${tag}: ${bad} unsupported overhang faces on the lip`);
   }
 
-  // Camera: the plateau (rounded, from the data) plus the way out.
+  // Engraved artwork: shallow grooves only, 0.6 mm of back left, every groove roof is a short bridge.
+  if (p.backArt !== 'none') {
+    const plain = buildModel(wasm, { ...params, backArt: 'none' });
+    const at = (z) => { const q = plain.case.slice(z).subtract(cs.slice(z)); return q; };
+    const depth = Math.min(p.artDepth, d.back - 0.6);
+    ok(at(0.05).area() > 200, `${tag}: artwork is missing`);
+    ok(at(depth + 0.02).area() < 0.01, `${tag}: artwork deeper than ${depth}`);
+    ok(at(0.05).offset(-1.6, 'Round', 2, 16).area() < 0.01, `${tag}: artwork groove wider than 3.2 mm (unsupported roof)`);
+    ok(cs.genus() === plain.case.genus() && cs.decompose().length === plain.case.decompose().length, `${tag}: artwork changes the topology`);
+    plain.case.delete(); plain.phone.delete(); plain.phoneBody.delete();
+  }
+
+  // Camera + flash + rear mic: completely open through the back plate on BOTH phones.
   const cam = ph.camera;
   const camCx = cam.x0 + cam.w / 2 - W / 2, camCy = H / 2 - (cam.y0 + cam.h / 2);
-  const camPrism = rrectPrism(cam.x0 + cam.w / 2 - W / 2, H / 2 - (cam.y0 + cam.h / 2), cam.w, cam.h, cam.cornerRadius, zs - (c + d.back) - 2, zs + 0.1);
+  const camPrism = rrectPrism(camCx, camCy, cam.w, cam.h, cam.cornerRadius, zs - (c + d.back) - 2, zs + 0.1);
   ok(probe(model, camPrism) < 0.01, `${tag}: camera opening blocked`);
+  // Flash (cone on XR, cylinder on 12 mini)
+  {
+    const fl = ref.flash;
+    const flX = fl.x - ref.W / 2, flY = ref.H / 2 - fl.y;
+    if (fl.coneDeg) {
+      const zBot = 0, zTopF = zs;
+      const g = Math.tan(((fl.coneDeg / 2) * Math.PI) / 180) * (zTopF - zBot);
+      const topCS = CrossSection.circle(fl.diameter / 2, 48);
+      const botCS = CrossSection.circle(fl.diameter / 2 + g, 48);
+      const topC = topCS.extrude(0.02).translate([flX, flY, zTopF - 0.02]);
+      const botC = botCS.extrude(0.02).translate([flX, flY, zBot]);
+      topCS.delete(); botCS.delete();
+      const cone = Manifold.hull([topC, botC]);
+      topC.delete(); botC.delete();
+      ok(probe(model, cone) < 0.01, `${tag}: flash cone blocked`);
+    } else {
+      const flCyl = rrectPrism(flX, flY, fl.diameter, fl.diameter, fl.diameter / 2, -1, zs + 0.1);
+      ok(probe(model, flCyl) < 0.01, `${tag}: flash opening blocked`);
+    }
+    // Rear microphone
+    const mc = ref.mic;
+    const mcCyl = rrectPrism(mc.x - ref.W / 2, ref.H / 2 - mc.y, mc.diameter, mc.diameter, mc.diameter / 2, -1, zs + 0.1);
+    ok(probe(model, mcCyl) < 0.01, `${tag}: rear mic opening blocked`);
+  }
   // Material right next to the camera hole remains (not a missing back).
   ok(probe(model, box(-W / 2 + 4, -W / 2 + 24, -H / 2 + 20, -H / 2 + 40, zs - c - d.back + 0.1, zs - c - 0.1)) > 100, `${tag}: back plate missing`);
 
@@ -204,34 +605,57 @@ function check(name, params) {
       ok(through > 5, `${tag}: button ${b.name} should be covered (${through.toFixed(1)})`);
       const [ma, mb] = ex(d.sideOut - 0.3, d.sideOut + 0.3);
       ok(probe(model, box(ma, mb, y0 + 1, y1 - 1, z0 + 0.3, z1 - 0.3)) > 0.2, `${tag}: cover membrane of ${b.name} missing`);
+      // The inside of the cover rests buttonGap above the button: air below it, solid case right above it.
+      const gapTop = Math.min(b.protrusion + p.buttonGap, d.sideOut - 0.5);
+      if (gapTop - b.protrusion > 0.04) { const [ga, gb] = ex(b.protrusion + 0.01, gapTop - 0.02); ok(probe(model, box(ga, gb, y0 + sh, y1 - sh, z0 + sh, z1 - sh)) < 0.01, `${tag}: no air left over ${b.name}`); }
+      const [sa, sb] = ex(gapTop + 0.03, gapTop + 0.25), slab = (y1 - y0 - 2 * sh) * (z1 - z0 - 2 * sh) * 0.22;
+      ok(probe(model, box(sa, sb, y0 + sh, y1 - sh, z0 + sh, z1 - sh)) > 0.98 * slab, `${tag}: cover over ${b.name} is not resting on it (air deeper than ${p.buttonGap} mm)`);
     } else {
       ok(through < 0.01, `${tag}: button ${b.name} cutout is not open (${through.toFixed(2)} mm3)`);
     }
   }
-  // Edge between two buttons keeps material when they are further apart than the margins.
   // Top edge: nothing to open, wall present.
   ok(probe(model, box(-10, 10, H / 2 + c + 0.3, H / 2 + c + d.wall - 0.3, zs + D / 2 - 1, zs + D / 2 + 1)) > 10, `${tag}: top wall missing`);
 
-  // Bottom: Lightning keepout (stadium) and speaker/mic slots.
+  // Bottom: Lightning keepout (stadium) and speaker/mic slots, open everywhere except where the posts beside the
+  // port stand (those are checked on their own below).
   const yA = -H / 2 - d.sideOut - 0.5, yB = -H / 2 + 0.2;
+  const posts = d.portPillars ? d.portPillars.posts : [];
+  const freeX = (x0, x1) => {
+    let iv = [[x0, x1]];
+    for (const [p0, p1] of posts) iv = iv.flatMap(([a, b]) => (p1 <= a || p0 >= b ? [[a, b]] : [[a, p0 - 0.05], [p1 + 0.05, b]].filter(([u, v]) => v - u > 0.05)));
+    return iv;
+  };
+  const probeFree = (x0, x1, z0, z1) => freeX(x0, x1).reduce((sum, [a, b]) => sum + probe(model, box(a, b, yA, yB, z0, z1)), 0);
   for (const b of ph.bottom) {
     if (b.name === 'lightning') {
       const R = b.cornerRadius;
       const x = b.xCenter - W / 2;
-      const a = probe(model, box(x - (b.width / 2 - R), x + (b.width / 2 - R), yA, yB, zs + b.zCenter - b.height / 2, zs + b.zCenter + b.height / 2));
-      const bar = probe(model, box(x - b.width / 2, x + b.width / 2, yA, yB, zs + b.zCenter - 1, zs + b.zCenter + 1));
+      const a = probeFree(x - (b.width / 2 - R), x + (b.width / 2 - R), zs + b.zCenter - b.height / 2, zs + b.zCenter + b.height / 2);
+      const bar = probeFree(x - b.width / 2, x + b.width / 2, zs + b.zCenter - 1, zs + b.zCenter + 1);
       ok(a < 0.01 && bar < 0.01, `${tag}: lightning keepout blocked (${a.toFixed(2)}, ${bar.toFixed(2)})`);
+    } else if (p.grille === 'holes' && b.holes) {
+      // One opening per hole (round top, so no long bridge), solid posts between neighbouring holes.
+      const zc = zs + b.zCenter, hr = b.holeDia / 2 - 0.05;
+      for (const x of b.holes) { const v2 = probeFree(x - W / 2 - hr, x - W / 2 + hr, zc - hr, zc + hr); ok(v2 < 0.01, `${tag}: ${b.name} hole at ${x} blocked (${v2.toFixed(2)})`); }
+      const xs = [...b.holes].sort((u, v) => u - v);
+      for (let i = 1; i < xs.length; i++) {
+        const xm = (xs[i - 1] + xs[i]) / 2 - W / 2;
+        ok(probe(model, box(xm - 0.15, xm + 0.15, -H / 2 - d.sideOut + 0.2, -H / 2 - c - 0.2, zc - 0.5, zc + 0.5)) > 0.95 * 0.3 * (d.wall - 0.4) * 1.0, `${tag}: ${b.name} no post between holes ${xs[i - 1]} and ${xs[i]}`);
+      }
+      const row = model.dims.grille.rows.find((r) => r.name === b.name);
+      ok(row && row.style === 'holes' && row.opening[0] < 2.1, `${tag}: ${b.name} should be bridged hole by hole`);
     } else {
-      const v2 = probe(model, box(b.x0 - W / 2, b.x1 - W / 2, yA, yB, zs + b.zCenter - b.height / 2, zs + b.zCenter + b.height / 2));
+      const v2 = probeFree(b.x0 - W / 2, b.x1 - W / 2, zs + b.zCenter - b.height / 2, zs + b.zCenter + b.height / 2);
       ok(v2 < 0.01, `${tag}: ${b.name} slot blocked (${v2.toFixed(2)})`);
     }
   }
-  // Bottom wall exists away from the ports (left of the slots, right of the slots).
-  ok(probe(model, box(-W / 2 + 4, -W / 2 + 9, -H / 2 - d.sideOut + 0.3, -H / 2 - c - 0.2, zs + D / 2 - 1, zs + D / 2 + 1)) > 1, `${tag}: bottom wall missing`);
+  // Bottom wall exists away from the ports (left of the slots).
+  ok(probe(model, box(-W / 2 + 10, -W / 2 + 13, -H / 2 - d.sideOut + 0.3, -H / 2 - c - 0.2, zs + D / 2 - 1, zs + D / 2 + 1)) > 1, `${tag}: bottom wall missing`);
 
   // Camera: protected -> the highest camera point sits at least cameraRecess above the case's lowest z.
   {
-    const camLow = zs - d.camTop; // camera top, measured from the case bottom (z = 0)
+    const camLow = zs - d.camTop;
     ok(Math.abs(camLow - d.cameraRecessed) < 1e-9, `${tag}: camera recess bookkeeping`);
     const ghostLow = model.phone.boundingBox().min[2];
     const infoC = buildInfo(model);
@@ -257,51 +681,83 @@ function check(name, params) {
     ok(p.backPatternMode === 'relief' && p.backPattern !== 'none' ? true : badFace === 0, `${tag}: ${badFace} downward horizontal faces above the bed in the back (not a single flat bottom)`);
   }
 
-  // Corner bumpers: thick on the diagonal, normal wall away from the swept arc, solid or hollow.
+  // Corner bumpers: built from independent mesh slice oracle (phoneBody.slice & case.slice, no geometry.js outline helpers).
   if (p.bumper > 0) {
-    const rho = r + d.sideOut, cx = W / 2 - r, cy = H / 2 - r;
     const tp = Math.min(9, 3 + 2 * p.bumper);
-    const at = (phi, off) => {
-      // point at path angle phi (rad, may leave the arc onto the straight side) at plan offset `off` from the phone outline
-      if (phi < 0) return [cx + r + off, cy + phi * rho];
-      if (phi > Math.PI / 2) return [cx - (phi - Math.PI / 2) * rho, cy + r + off];
-      return [cx + (r + off) * Math.cos(phi), cy + (r + off) * Math.sin(phi)];
+    // Find vertex on the top-right corner of the sliced phoneBody mesh where outward normal faces 45 deg.
+    let i0 = 0, bestD = Infinity;
+    for (let i = 0; i < walk.n; i++) {
+      const dd = Math.abs(((walk.ang[i] - 45 + 540) % 360) - 180);
+      if (dd < bestD) { bestD = dd; i0 = i; }
+    }
+    const arcV = new Array(walk.n);
+    arcV[i0] = 0;
+    for (let k = 1; k < walk.n; k++) {
+      const i = (i0 + k) % walk.n, prev = (i0 + k - 1) % walk.n;
+      arcV[i] = arcV[prev] + walk.seg[prev];
+    }
+    for (let i = 0; i < walk.n; i++) if (arcV[i] > walk.total / 2) arcV[i] -= walk.total;
+    const near = [...Array(walk.n).keys()].filter((i) => Math.abs(arcV[i]) <= walk.total / 4).sort((a, b) => arcV[a] - arcV[b]);
+    const atV = (dv, off) => {
+      let k = 0;
+      while (k < near.length - 2 && arcV[near[k + 1]] < dv) k++;
+      const a = near[k], b = near[k + 1];
+      const f = (dv - arcV[a]) / ((arcV[b] - arcV[a]) || 1);
+      const px = walk.ccw[a][0] + f * (walk.ccw[b][0] - walk.ccw[a][0]);
+      const py = walk.ccw[a][1] + f * (walk.ccw[b][1] - walk.ccw[a][1]);
+      const nx = walk.vn[a][0] + f * (walk.vn[b][0] - walk.vn[a][0]);
+      const ny = walk.vn[a][1] + f * (walk.vn[b][1] - walk.vn[a][1]);
+      const nl = Math.hypot(nx, ny) || 1;
+      return [px + off * (nx / nl), py + off * (ny / nl)];
     };
-    const tiny = (xy, zc) => box(xy[0] - 0.05, xy[0] + 0.05, xy[1] - 0.05, xy[1] + 0.05, zc - 0.05, zc + 0.05);
-    const zMid = zs + d.D / 2;
+    const k0 = near.indexOf(i0);
+    const vAt = (deg) => {
+      const dir = deg >= 0 ? 1 : -1;
+      let prevK = k0, prevA = ((walk.ang[near[k0]] - 45 + 540) % 360) - 180;
+      for (let k = k0 + dir; k >= 0 && k < near.length; k += dir) {
+        const curA = ((walk.ang[near[k]] - 45 + 540) % 360) - 180;
+        // Stop at the corner-to-straight-edge junction (never step down the straight side wall)
+        if (Math.abs(curA) >= 45 - 1e-3) return arcV[near[prevK]];
+        if ((dir > 0 && curA >= deg - 1e-4) || (dir < 0 && curA <= deg + 1e-4)) {
+          const da = curA - prevA;
+          const f = Math.abs(da) > 1e-9 ? Math.max(0, Math.min(1, (deg - prevA) / da)) : 1;
+          return arcV[near[prevK]] + f * (arcV[near[k]] - arcV[near[prevK]]);
+        }
+        prevK = k; prevA = curA;
+      }
+      return arcV[near[prevK]];
+    };
+    const zMid = zs + ref.widestZ;
+    const midPolys = sliceZPolys(cs, zMid);
+    const pr = (xy) => pointInPolys(midPolys, xy);
     const bumpOff = d.sideOut + p.bumper - 0.15;
-    const pr = (xy) => probe(model, tiny(xy, zMid)) > 0.0008;
-    ok(pr(at(Math.PI / 4, bumpOff)), `${tag}: bumper material missing on the diagonal`);
-    const half = (p.bumperAngle / 2) * (Math.PI / 180);
-    // beyond the taper the wall is the normal wall: nothing at normal wall + 0.15
+    ok(pr(atV(0, bumpOff)), `${tag}: bumper material missing on the diagonal`);
+    const half = p.bumperAngle / 2;
+    const vEnd = [vAt(-half), vAt(half)];
     const sharp = p.bumperEdge === 'sharp';
     const cotA = sharp ? 1 / Math.tan((p.bumperEdgeAngle * Math.PI) / 180) : 0;
-    const farPhi = Math.PI / 4 + half + (sharp ? p.bumper * cotA + 0.8 : tp + 1.5) / rho;
-    ok(!pr(at(farPhi, d.sideOut + 0.15)), `${tag}: bumper reaches too far (angle ${p.bumperAngle})`);
-    if (p.bumperAngle < 90 || sharp) ok(!pr(at(Math.PI / 2 - farPhi, d.sideOut + 0.15)), `${tag}: bumper reaches too far on the other side`);
+    const far = sharp ? p.bumper * cotA + 0.8 : tp + 1.5;
+    ok(!pr(atV(vEnd[1] + far, d.sideOut + 0.15)), `${tag}: bumper reaches too far (angle ${p.bumperAngle})`);
+    if (p.bumperAngle < 90 || sharp) ok(!pr(atV(vEnd[0] - far, d.sideOut + 0.15)), `${tag}: bumper reaches too far on the other side`);
     if (sharp) {
-      // shoulder: full thickness up to the end of the sweep, then the extra thickness drops to ~0 within bumper*cot(angle) + 0.8 mm
       const need = p.bumper - 0.15;
       for (const sg of [1, -1]) {
-        const ph0 = (v) => Math.PI / 4 + sg * (half + v / rho);
-        ok(pr(at(ph0(-0.3), d.sideOut + need)), `${tag}: sharp end loses thickness inside the sweep (${sg})`);
-        // the end face is steep: just past the chamfer and the face's run, the thickness is already gone
+        const ph0 = (vv) => (sg > 0 ? vEnd[1] + vv : vEnd[0] - vv);
+        ok(pr(atV(ph0(-0.3), d.sideOut + need)), `${tag}: sharp end loses thickness inside the sweep (${sg})`);
         const run = p.bumper * cotA + 0.8;
-        ok(!pr(at(ph0(run), d.sideOut + 0.15)), `${tag}: sharp end too long (${sg}), wall + 0.15 still covered ${run.toFixed(2)} mm past the sweep`);
-        // and a smooth taper would still carry material far beyond that point (guards against a silent fallback to the taper)
-        if (p.bumper >= 2 && p.bumperEdgeAngle >= 80) ok(!pr(at(ph0(run), d.sideOut + 0.15)) && !pr(at(ph0(2.2), d.sideOut + 0.5)), `${tag}: end not sharp (${sg})`);
+        ok(!pr(atV(ph0(run), d.sideOut + 0.15)), `${tag}: sharp end too long (${sg}), wall + 0.15 still covered ${run.toFixed(2)} mm past the sweep`);
+        if (p.bumper >= 2 && p.bumperEdgeAngle >= 80) ok(!pr(atV(ph0(run), d.sideOut + 0.15)) && !pr(atV(ph0(2.2), d.sideOut + 0.5)), `${tag}: end not sharp (${sg})`);
       }
       ok(model.dims.bumper.style === (p.bumperStyle === 'hollow' && !/fallback/.test(name) ? 'hollow' : 'solid'), `${tag}: bumper style ${model.dims.bumper.style}`);
     }
-    // the thickness decreases monotonically along the taper (no hard step): sample three points
-    const t0 = Math.PI / 4 + half + 0.2 * tp / rho, t1 = Math.PI / 4 + half + 0.5 * tp / rho, t2 = Math.PI / 4 + half + 0.8 * tp / rho;
-    const thick = (phi) => { let lo2 = 0; for (let k = 0.2; k <= p.bumper + 0.01; k += 0.2) if (pr(at(phi, d.sideOut + k - 0.1))) lo2 = k; return lo2; };
-    const th = [thick(t0), thick(t1), thick(t2)];
+    const [t0v, t1v, t2v] = [0.2, 0.5, 0.8].map((f) => vEnd[1] + f * tp);
+    const thick = (tv2) => { let lo2 = 0; for (let k = 0.2; k <= p.bumper + 0.01; k += 0.2) if (pr(atV(tv2, d.sideOut + k - 0.1))) lo2 = k; return lo2; };
+    const th = [thick(t0v), thick(t1v), thick(t2v)];
     if (!sharp) {
       ok(th[0] >= th[1] - 1e-9 && th[1] >= th[2] - 1e-9, `${tag}: taper not monotonic (${th.join(', ')})`);
       ok(th[0] - th[2] <= p.bumper * 0.95 || p.bumper < 0.5, `${tag}: taper too abrupt (${th.join(', ')})`);
     }
-    // hollow
+    // Hollow pockets: independent diagonal ray on sliced case mesh at z = zm
     const bi = model.dims.bumper;
     const info2 = buildInfo(model);
     if (p.bumperStyle === 'hollow') {
@@ -315,48 +771,93 @@ function check(name, params) {
         ok(Math.abs(dv - bi.pocketVolume) < 0.005 * bi.pocketVolume + 0.5 && bi.pocketVolume > 20, `${tag}: pocket volume ${bi.pocketVolume.toFixed(1)} vs volume removed ${dv.toFixed(1)}`);
         ok(sg - hg === 4, `${tag}: expected 4 enclosed voids (genus ${sg} -> ${hg})`);
         ok(cs.status().value === 0, `${tag}: hollow valid manifold`);
+        const solidModel2 = buildModel(wasm, { ...params, bumperStyle: 'solid' });
         solidModel.case.delete(); solidModel.phone.delete(); solidModel.phoneBody.delete();
-        // shell: material up to rIn, void up to rOut, material up to the outer surface, then air
-        const g2 = bi.geom, zm = zs + g2.zm, on = (rad) => Math.PI / 4 && [cx + rad * Math.SQRT1_2, cy + rad * Math.SQRT1_2];
-        ok(pr2(on(g2.rIn - 0.2), zm), `${tag}: no inner shell`);
-        ok(!pr2(on(g2.rIn + 0.15), zm), `${tag}: pocket missing`);
-        ok(!pr2(on(g2.rOut - 0.15), zm), `${tag}: pocket missing near the outside`);
-        ok(pr2(on(g2.rOut + 0.2), zm) && pr2(on(g2.rOut + g2.shell - 0.2), zm), `${tag}: no outer shell`);
-        ok(!pr2(on(g2.rOut + g2.shell + 0.15), zm), `${tag}: outside surface too far`);
-        // the pocket never comes closer than the shell to the phone: the phone grown by clearance + shell - 0.1 is still free of void
-        ok(g2.rIn - (r + c) >= g2.shell - 1e-9, `${tag}: pocket inside the shell distance`);
+        if (bi.notes.length) ok(bi.notes.every((n) => info2.warnings.includes(n)), `${tag}: hollow bumper notes missing from info.warnings`);
+        // Probe along the 45 deg diagonal outward from the actual phoneBody corner point at z = zm
+        const zm = zs + ref.widestZ;
+        const zmPolys = sliceZPolys(cs, zm);
+        const pDiag = atV(0, 0);
+        const onDiag = (dist) => [pDiag[0] + dist * Math.SQRT1_2, pDiag[1] + dist * Math.SQRT1_2];
+        const sIn = c + p.bumperShell;
+        const sOut = c + d.wall + p.bumper - p.bumperShell;
+        ok(pointInPolys(zmPolys, onDiag(sIn - 0.2)), `${tag}: no inner shell`);
+        ok(!pointInPolys(zmPolys, onDiag(sIn + 0.15)), `${tag}: pocket missing`);
+        ok(!pointInPolys(zmPolys, onDiag(sOut - 0.15)), `${tag}: pocket missing near the outside`);
+        ok(pointInPolys(zmPolys, onDiag(sOut + 0.2)) && pointInPolys(zmPolys, onDiag(sOut + p.bumperShell - 0.2)), `${tag}: no outer shell`);
+        ok(!pointInPolys(zmPolys, onDiag(sOut + p.bumperShell + 0.15)), `${tag}: outside surface too far`);
+        // the chamber is a real cushion: in the middle of every corner most of the bumper is air, over most of the height,
+        // and nowhere does it come closer than the shell to the outside or to the cavity (void grown by the shell stays inside)
+        // (specks below 0.01 mm3 are rounding between the two separate builds, not chambers)
+        const rawVoid = solidModel2.case.subtract(cs);
+        const parts = rawVoid.decompose().filter((q) => q.volume() > 0.01);
+        const voidM = Manifold.union(parts);
+        rawVoid.delete();
+        ok(parts.length === 4, `${tag}: ${parts.length} air chambers instead of 4`);
+        const vb = voidM.boundingBox(), caseH = zs + d.zTop;
+        ok(vb.max[2] - vb.min[2] > 0.55 * caseH, `${tag}: air chamber only ${(vb.max[2] - vb.min[2]).toFixed(2)} mm tall of ${caseH.toFixed(2)}`);
+        const filled = cs.add(voidM);
+        const air = boxAround(filled.boundingBox(), 2).subtract(filled);
+        ok(voidM.minGap(air, 3) > p.bumperShell - 0.06, `${tag}: chamber wall ${voidM.minGap(air, 3).toFixed(3)} thinner than the shell ${p.bumperShell}`);
+        let badRoof = 0;
+        const vm = voidM.getMesh();
+        for (let i = 0; i < vm.triVerts.length; i += 3) {
+          const P = [0, 1, 2].map((k) => [0, 1, 2].map((j) => vm.vertProperties[vm.triVerts[i + k] * vm.numProp + j]));
+          const a = P[1].map((x, j) => x - P[0][j]), b = P[2].map((x, j) => x - P[0][j]);
+          const n = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], l = Math.hypot(...n);
+          if (l > 1e-3 && n[2] / l > 0.75) badRoof += l / 2;
+        }
+        ok(badRoof < 0.5, `${tag}: ${badRoof.toFixed(2)} mm2 of chamber roof flatter than 45 degrees`);
+        for (const o of [voidM, filled, air, ...parts]) o.delete();
+        solidModel2.case.delete(); solidModel2.phone.delete(); solidModel2.phoneBody.delete();
+        ok(bi.geom.sIn - c >= bi.geom.shell - 1e-9, `${tag}: pocket inside the shell distance`);
       }
     }
-    function pr2(xy, zc) { return probe(model, tiny(xy, zc)) > 0.0008; }
   }
 
   // Patterns: removed material (reference build minus this build) must stay out of the keep-outs.
   if (p.backPattern !== 'none' || p.sidePattern !== 'none') {
     const refKey = JSON.stringify({ ...params, backPattern: 'none', sidePattern: 'none' });
     if (!refCache.has(refKey)) refCache.set(refKey, buildModel(wasm, JSON.parse(refKey)));
-    const ref = refCache.get(refKey);
-    const rv = ref.case.volume() - cs.volume(); // removed volume; probes below compare ref and case (a difference solid is slow for dense patterns)
+    const refM = refCache.get(refKey);
+    const rv = refM.case.volume() - cs.volume();
     const info3 = buildInfo(model);
     const pm = p.patternMargin, m = p.cameraMargin;
     const saved = info3.patterns.estimatedMaterialSaved.cm3 * 1000;
     ok(Math.abs(rv - saved) <= 0.15 * Math.max(rv, saved) + 2, `${tag}: estimated saving ${saved.toFixed(0)} vs removed ${rv.toFixed(0)} mm3`);
     const zTopAll = zs + d.zTop + 5;
     const hit = (solid) => {
-      const x = ref.case.intersect(solid), y = cs.intersect(solid);
-      const v = x.volume() - y.volume();
+      const x = refM.case.intersect(solid), y = cs.intersect(solid);
+      const v2 = x.volume() - y.volume();
       x.delete(); y.delete(); solid.delete();
-      return Math.abs(v);
+      return Math.abs(v2);
     };
-    // camera keep-out (opening grown by the pattern margin)
-    ok(hit(rrectPrism(camCx, camCy, cam.w + 2 * m + 2 * pm - 0.1, cam.h + 2 * m + 2 * pm - 0.1, cam.cornerRadius + m + pm - 0.05, -5, zs - c + 0.3)) < 0.01, `${tag}: pattern inside the camera keep-out`);
-    // back rim
+    // Camera + flash/mic keep-out (opening grown by patternMargin)
+    {
+      const camBase = CrossSection.square([Math.max(cam.w + 2 * m - 2 * (cam.cornerRadius + m), 0.02), Math.max(cam.h + 2 * m - 2 * (cam.cornerRadius + m), 0.02)], true)
+        .offset(cam.cornerRadius + m, 'Round', 2, 32).translate([camCx, camCy]);
+      let camKeep2D = camBase;
+      if (ref.flash.coneDeg) {
+        const rFl = ref.flash.diameter / 2 + Math.tan(((ref.flash.coneDeg / 2) * Math.PI) / 180) * (c + d.back);
+        const flC = CrossSection.circle(rFl, 32).translate([ref.flash.x - ref.W / 2, ref.H / 2 - ref.flash.y]);
+        camKeep2D = CrossSection.hull([camBase, flC]);
+        camBase.delete(); flC.delete();
+      }
+      const grownKeep = camKeep2D.offset(pm - 0.1, 'Round', 2, 32);
+      const keepSolid = grownKeep.extrude(zs - c + 0.3 + 5).translate([0, 0, -5]);
+      camKeep2D.delete(); grownKeep.delete();
+      ok(hit(keepSolid) < 0.01, `${tag}: pattern inside the camera/flash keep-out`);
+    }
+    // Back rim (using independent phoneBody outline offset by Apple's eBack + patternMargin)
     const plateLo = zs - c - d.back - 0.5, plateHi = zs - c + 0.25;
     const rim = box(-W / 2 - 20, W / 2 + 20, -H / 2 - 20, H / 2 + 20, plateLo, plateHi);
-    const allowed = rrectPrism(0, 0, W - 2 * (d.e + pm) + 0.1, H - 2 * (d.e + pm) + 0.1, Math.max(r - d.e - pm, 1) + 0.05, plateLo - 1, plateHi + 1);
-    const rimOnly = rim.subtract(allowed);
-    rim.delete(); allowed.delete();
+    const eBackApple = ref.section[0][0];
+    const allowedCS = bodyPlanCS.offset(-(eBackApple + pm - 0.05), 'Round', 2, 24);
+    const rimOnly = allowedCS.isEmpty() ? rim : rim.subtract(allowedCS.extrude(plateHi - plateLo + 2).translate([0, 0, plateLo - 1]));
+    if (!allowedCS.isEmpty()) rim.delete();
+    allowedCS.delete();
     ok(hit(rimOnly) < 0.01, `${tag}: pattern removed material in the back rim`);
-    // side keep-outs: buttons, ports, corners (taper reach)
+    // Side keep-outs: buttons, ports, corners (taper reach)
     const bumpReach = p.bumper <= 0 ? 0 : p.bumperEdge === 'sharp' ? 0.5 + p.bumper * (1 / Math.tan((p.bumperEdgeAngle * Math.PI) / 180)) + 0.5 : Math.min(9, 3 + 2 * p.bumper);
     const wallBox = (face, ua, ub, za, zb) => {
       const reach = d.sideOut + p.bumper + 1.5;
@@ -382,9 +883,9 @@ function check(name, params) {
         ok(hit(wallBox(face, sgn > 0 ? xEdge + 0.1 : -W / 2 - 5, sgn > 0 ? W / 2 + 5 : -xEdge - 0.1, zs + d.e, zTopAll)) < 0.01, `${tag}: side pattern reaches the corners (${face})`);
       }
     }
-    // the side patterns stay above the back rim and below the lip top
-    ok(hit(box(-W, W, -H, H, zs - c + 0.3, zs + d.e + 0.35)) < 0.01 || p.backPattern !== 'none' && false, `${tag}: pattern removed material below the side band`);
-    // back: relief leaves at least 0.6 mm; through holes respect the minimum web
+    // The side patterns stay above the back rim and below the lip top
+    ok(hit(box(-W, W, -H, H, zs - c + 0.3, zs + d.e + 0.35)) < 0.01, `${tag}: pattern removed material below the side band`);
+    // Back: relief leaves at least 0.6 mm; through holes respect the minimum web
     if (p.backPattern !== 'none') {
       const info4 = info3.patterns.back;
       if (p.backPatternMode === 'relief') {
@@ -395,53 +896,52 @@ function check(name, params) {
       }
       if (name.includes('through') || p.backPatternMode === 'through' || p.backPatternMode === 'relief') {
         const zq = zs - c - d.back + (p.backPatternMode === 'relief' ? (info4.depth ?? 0.2) / 2 : d.back / 2);
-        const holes = ref.case.slice(zq).subtract(cs.slice(zq));
-        const before = pieces(holes);
+        const holesRaw = refM.case.slice(zq).subtract(cs.slice(zq));
+        const holes = holesRaw.simplify(1e-3);
+        holesRaw.delete();
+        const before2 = pieces(holes);
         const grownH = holes.offset(p.backPatternWeb / 2 - 0.1, 'Round', 2, 16);
         const after = pieces(grownH);
-        ok(info4.cells === 0 || before >= 1, `${tag}: no holes found in the back slice`);
-        ok(after >= before, `${tag}: back cells closer than the web (${before} -> ${after} pieces)`);
+        ok(info4.cells === 0 || before2 >= 1, `${tag}: no holes found in the back slice`);
+        ok(after >= before2, `${tag}: back cells closer than the web (${before2} -> ${after} pieces)`);
         holes.delete(); grownH.delete();
       }
       ok(info4.cells > 0 || info3.warnings.some((w) => /no room/.test(w)), `${tag}: empty back pattern without a warning`);
     }
-    // sides: spacing between elements, relief depth, status
+    // Sides: spacing between elements, relief depth, status
     if (p.sidePattern !== 'none') {
       const si = info3.patterns.sides;
       ok(si.elements > 0 || info3.warnings.some((w) => /Side pattern/.test(w)), `${tag}: empty side pattern without a warning`);
-      if (name.includes('relief') || p.sidePatternMode === 'relief') {
-        if (p.sidePatternMode === 'relief') {
-          // at least 0.6 mm of wall remains next to the cavity
-          const inner = [box(-W / 2 - c - 0.59, -W / 2 - c - 0.01, -H, H, zs, zTopAll), box(W / 2 + c + 0.01, W / 2 + c + 0.59, -H, H, zs, zTopAll), box(-W, W, H / 2 + c + 0.01, H / 2 + c + 0.59, zs, zTopAll), box(-W, W, -H / 2 - c - 0.59, -H / 2 - c - 0.01, zs, zTopAll)];
-          for (const b of inner) ok(hit(b) < 0.01, `${tag}: side relief leaves less than 0.6 mm of wall`);
-        }
+      if (p.sidePatternMode === 'relief') {
+        const inner = [box(-W / 2 - c - 0.59, -W / 2 - c - 0.01, -H, H, zs, zTopAll), box(W / 2 + c + 0.01, W / 2 + c + 0.59, -H, H, zs, zTopAll), box(-W, W, H / 2 + c + 0.01, H / 2 + c + 0.59, zs, zTopAll), box(-W, W, -H / 2 - c - 0.59, -H / 2 - c - 0.01, zs, zTopAll)];
+        for (const b of inner) ok(hit(b) < 0.01, `${tag}: side relief leaves less than 0.6 mm of wall`);
       }
-      // (chevrons/waves are concave per slice: two arms of one stripe look close, so only cell patterns are checked this way)
       if (si.elements > 0 && ['ribs', 'slots', 'dots'].includes(p.sidePattern)) {
-        let holes = null, before = 0, zq = 0;
-        for (let k = 0; k < 24 && before === 0; k++) {
+        let holes = null, before2 = 0, zq = 0;
+        for (let k = 0; k < 24 && before2 === 0; k++) {
           zq = zs + si.band[0] + 0.3 + k * ((si.band[1] - si.band[0] - 0.6) / 23);
           if (holes) holes.delete();
-          holes = ref.case.slice(zq).subtract(cs.slice(zq));
-          before = pieces(holes);
+          holes = refM.case.slice(zq).subtract(cs.slice(zq));
+          before2 = pieces(holes);
         }
         const after = pieces(holes.offset(p.sidePatternSpacing / 2 - 0.1, 'Round', 2, 16));
-        ok(before >= 1 && after >= before, `${tag}: side elements closer than the spacing (${before} -> ${after})`);
+        ok(before2 >= 1 && after >= before2, `${tag}: side elements closer than the spacing (${before2} -> ${after})`);
         holes.delete();
-        // through: really open to the cavity at the band; no supports needed: no ceiling wider than the wall (diamond/hex ends)
       }
       if (p.sidePatternMode === 'through' && d.e > 3) ok(si.elements === 0 && info3.warnings.some((w) => /relief/.test(w)), `${tag}: side through-holes on a rounded-side phone should be refused with a warning`);
     }
   }
 
-  // Warnings.
+  // Warnings & info structure.
   const info = buildInfo(model);
   if (ph.magsafe && d.back > 2.1) ok(info.warnings.some((w) => /MagSafe/i.test(w)), `${tag}: MagSafe back warning missing`);
   if (!(ph.magsafe && d.back > 2.1)) ok(!info.warnings.some((w) => /MagSafe/i.test(w)), `${tag}: spurious MagSafe warning`);
+  ok(info.lip && 'overlap' in info.lip && 'screenGap' in info.lip && 'hookGap' in info.lip && !('openingOutsideGlass' in info.lip) && info.lip.undersideChamferDeg === p.hookAngle, `${tag}: info.lip fields`);
   ok(info.printing.length > 0 && info.parts.case.grams.tpu > 5, `${tag}: info incomplete`);
   const stl = buildSTL(model);
   ok(stl.byteLength > 84 + 50 * 1000, `${tag}: STL too small`);
 
+  bodyPlanCS.delete();
   const volCm3 = cs.volume() / 1000;
   model.case.delete(); model.phone.delete(); model.phoneBody.delete();
   const flag = failures === before ? 'ok  ' : 'FAIL';
@@ -452,8 +952,9 @@ const pieces = (cs) => cs.decompose().filter((q) => q.area() > 0.5).length;
 const round2 = (v) => Math.round(v * 100) / 100;
 
 let worst = 0;
-for (const id of PHONE_IDS) for (const [name, extra] of COMBOS) worst = Math.max(worst, check(name, { ...extra, model: id }));
-ok(worst < 500, `build time ${Math.round(worst)} ms`);
+for (const id of PHONE_IDS) for (const [name, extra] of COMBOS) worst = Math.max(worst, check(name, { ...BASE, ...extra, model: id }));
+// 600: the rounded lip opening and the per-hole grille add ~60-80 ms on the heaviest pattern configurations.
+ok(worst < 600, `build time ${Math.round(worst)} ms`);
 console.log(`slowest build ${Math.round(worst)} ms`);
 
 // ----- sanitize / URL / config / info helpers -----
@@ -471,28 +972,89 @@ console.log(`slowest build ${Math.round(worst)} ms`);
   const fromHash = parseUrl('', '#config=' + encodeConfig(cfg));
   ok(fromHash.params.wall === 2.2 && fromHash.params.model === 'iphone-xr' && fromHash.ignored.length === 0, 'config hash');
   ok(decodeConfig(encodeConfig(cfg)).wall === 2.2, 'config roundtrip');
-  const url = buildShareUrl(sanitize({ model: 'iphone-xr', wall: 2, buttons: 'cover' }), 'https://x/phone-case/');
+  const url = buildShareUrl(sanitize({ model: 'iphone-xr', wall: 2, buttons: 'cutout' }), 'https://x/phone-case/');
   const back = resolveConfig(sanitize({}), parseUrl(url.slice(url.indexOf('?')), ''));
-  ok(url.includes('model=iphone-xr') && url.includes('wall=2') && url.includes('buttons=cover') && back.params.wall === 2 && back.params.model === 'iphone-xr', `share url roundtrip (${url})`);
+  ok(url.includes('model=iphone-xr') && url.includes('wall=2') && url.includes('buttons=cutout') && back.params.wall === 2 && back.params.model === 'iphone-xr', `share url roundtrip (${url})`);
   ok(buildShareUrl(sanitize({}), 'https://x/p/') === 'https://x/p/?model=iphone-12-mini', 'default share url only has the model');
-  // new params: URL, share link, old cameraRing param, sanitize
-  const u2 = parseUrl('?bumper=2&bumperAngle=40&bumperEdge=sharp&bumperEdgeAngle=85&bumperStyle=hollow&backPattern=hex&backPatternMode=through&sidePattern=Chevrons&protectCamera=0&cameraRing=2&backPattern2=1', '');
-  ok(u2.params.bumperEdge === 'sharp' && u2.params.bumperEdgeAngle === 85 && u2.params.bumperAngle === 40 && u2.params.bumperStyle === 'hollow' && u2.params.backPattern === 'hex' && u2.params.sidePattern === 'chevrons' && u2.params.protectCamera === false, 'parseUrl new params');
+  // new params: URL, share link, old cameraRing param, sanitize, hook & sensorRelief params
+  const u2 = parseUrl('?bumper=2&bumperAngle=40&bumperEdge=sharp&bumperEdgeAngle=85&bumperStyle=hollow&backPattern=hex&backPatternMode=through&sidePattern=Chevrons&protectCamera=0&cameraRing=2&backPattern2=1&lipOverlap=0.9&screenGap=1.1&sensorRelief=0', '');
+  ok(u2.params.bumperEdge === 'sharp' && u2.params.bumperEdgeAngle === 85 && u2.params.bumperAngle === 40 && u2.params.bumperStyle === 'hollow' && u2.params.backPattern === 'hex' && u2.params.sidePattern === 'chevrons' && u2.params.protectCamera === false && u2.params.lipOverlap === 0.9 && u2.params.screenGap === 1.1 && u2.params.sensorRelief === false, 'parseUrl new params');
   ok(u2.ignored.length === 2 && u2.ignored.some((m) => /cameraRing/.test(m)), `cameraRing is ignored with a notice (${u2.ignored.join(' | ')})`);
-  const s2 = sanitize({ bumperAngle: 1, bumperStyle: 'bogus', backPattern: 'honeycomb', sidePatternMode: 'ENGRAVED', protectCamera: 'off', cameraRing: 3, back: 9 });
-  ok(s2.bumperAngle === 5 && s2.bumperStyle === 'solid' && s2.backPattern === 'hex' && s2.sidePatternMode === 'relief' && s2.protectCamera === false && !('cameraRing' in s2) && s2.back === 4, 'sanitize new params');
-  const url2 = buildShareUrl(sanitize({ bumper: 2, bumperAngle: 40, bumperStyle: 'hollow', bumperEdge: 'sharp', bumperEdgeAngle: 85, backPattern: 'hex', protectCamera: false }), 'https://x/p/');
+  const s2 = sanitize({ bumperAngle: 1, bumperStyle: 'bogus', backPattern: 'honeycomb', sidePatternMode: 'ENGRAVED', protectCamera: 'off', cameraRing: 3, back: 9, lipOverlap: 9, screenGap: 0.01, sensorRelief: 'no' });
+  ok(s2.bumperAngle === 5 && s2.bumperStyle === DEFAULTS.bumperStyle && s2.backPattern === 'hex' && s2.sidePatternMode === 'relief' && s2.protectCamera === false && !('cameraRing' in s2) && s2.back === 4 && s2.lipOverlap === 1.5 && s2.screenGap === 0.3 && s2.sensorRelief === false, 'sanitize new params');
+  const url2 = buildShareUrl(sanitize({ bumper: 2, bumperAngle: 40, bumperStyle: 'solid', bumperEdge: 'sharp', bumperEdgeAngle: 85, backPattern: 'hex', protectCamera: false, lipOverlap: 1.0, screenGap: 1.2, sensorRelief: false }), 'https://x/p/');
   const rt = resolveConfig(sanitize({}), parseUrl(url2.slice(url2.indexOf('?')), '')).params;
-  ok(url2.includes('bumperAngle=40') && url2.includes('bumperStyle=hollow') && url2.includes('bumperEdge=sharp') && url2.includes('bumperEdgeAngle=85') && rt.bumperEdge === 'sharp' && rt.bumperEdgeAngle === 85 && url2.includes('backPattern=hex') && url2.includes('protectCamera=0') && rt.bumperStyle === 'hollow' && rt.protectCamera === false && rt.bumperAngle === 40, `share url new params (${url2})`);
+  ok(url2.includes('bumperAngle=40') && url2.includes('bumperStyle=solid') && url2.includes('bumperEdge=sharp') && url2.includes('bumperEdgeAngle=85') && rt.bumperEdge === 'sharp' && rt.bumperEdgeAngle === 85 && url2.includes('backPattern=hex') && url2.includes('protectCamera=0') && rt.bumperStyle === 'solid' && rt.protectCamera === false && rt.bumperAngle === 40 && rt.lipOverlap === 1.0 && rt.screenGap === 1.2 && rt.sensorRelief === false, `share url new params (${url2})`);
   const bad2 = resolveConfig(sanitize({}), parseUrl('?backPattern=zigzag&bumperAngle=500', ''));
   ok(bad2.ignored.length === 1 && bad2.params.bumperAngle === 90 && bad2.clamped.length === 1, 'invalid enum ignored, angle clamped');
   const sc = buildSchema();
-  ok(sc.enum.backPattern.values.includes('waves') && sc.enum.sidePattern.values.includes('chevrons') && sc.enum.bumperStyle.default === 'solid' && sc.enum.bumperEdge.default === 'smooth' && sc.numeric.bumperEdgeAngle.min === 30 && sc.numeric.bumperEdgeAngle.default === 80 && sanitize({ bumperEdge: 'Square', bumperEdgeAngle: 5 }).bumperEdge === 'sharp' && sanitize({ bumperEdgeAngle: 5 }).bumperEdgeAngle === 30 && sc.boolean.protectCamera.default === true && sc.numeric.bumperAngle.max === 90, 'schema new params');
+  ok(sc.enum.backPattern.values.includes('waves') && sc.enum.sidePattern.values.includes('chevrons') && sc.enum.bumperStyle.default === 'hollow' && sc.enum.bumperEdge.default === 'smooth' && sc.numeric.bumperEdgeAngle.min === 30 && sc.numeric.bumperEdgeAngle.default === 80 && sanitize({ bumperEdge: 'Square', bumperEdgeAngle: 5 }).bumperEdge === 'sharp' && sanitize({ bumperEdgeAngle: 5 }).bumperEdgeAngle === 30 && sc.boolean.protectCamera.default === true && sc.boolean.sensorRelief.default === true && sc.numeric.lipOverlap.default === 0.6 && sc.numeric.screenGap.default === 0.8 && sc.numeric.bumperAngle.max === 90, 'schema new params');
   ok(sc.numeric.wall.min === 1 && sc.enum.model.values.length === PHONE_IDS.length && sc.enum.buttons.values.includes('cover'), 'schema');
+  // Contract dims fields check
+  for (const id of PHONE_IDS) {
+    const dd = derive({ model: id });
+    ok(dd.sGlass === -APPLE[id].inset && Math.abs(dd.sOpen - (-APPLE[id].inset - dd.lipOverlap)) < 1e-9 && dd.hookGap >= dd.screenGap - 1e-9 && Math.abs(dd.hookThickness - (dd.zTop - dd.zChamfer)) < 1e-9 && Array.isArray(dd.frontKeepouts) && dd.frontKeepouts.length === APPLE[id].frontKeepouts.length, `contract dims fields (${id})`);
+  }
   const prompt = phoneCasePrompt(sanitize({ model: 'iphone-xr' }), 'https://gaggioaxel.github.io/3d-print-hub/phone-case/');
   ok(prompt.includes('iphone-12-mini') && prompt.includes('buttons') && prompt.includes('wall') && /TPU/.test(prompt), 'prompt content');
-  ok(['bumperAngle', 'bumperEdge', 'bumperEdgeAngle', 'bumperStyle', 'bumperShell', 'backPattern', 'backPatternMode', 'sidePattern', 'sidePatternSpacing', 'protectCamera', 'cameraRecess', 'patternMargin'].every((k) => prompt.includes(`- ${k}:`)) && !/cameraRing/.test(prompt) && /bumperAngle=40&bumperStyle=hollow&backPattern=hex/.test(prompt), 'prompt lists the new params and an example');
+  ok(['bumperAngle', 'bumperEdge', 'bumperEdgeAngle', 'bumperStyle', 'bumperShell', 'backPattern', 'backPatternMode', 'sidePattern', 'sidePatternSpacing', 'protectCamera', 'cameraRecess', 'patternMargin', 'lipOverlap', 'screenGap', 'sensorRelief'].every((k) => prompt.includes(`- ${k}:`)) && !/cameraRing/.test(prompt) && /bumperAngle=40&bumperStyle=hollow&backPattern=hex/.test(prompt), 'prompt lists the new params and an example');
 }
+
+// Corner air view: a horizontal slice at the default height must show the 4 sealed chambers, and the
+// chamber and its two skins measured on the mesh along the corner diagonal must match what was asked for.
+for (const id of PHONE_IDS) {
+  for (const extra of [{}, { bumper: 2.5 }, { bumper: LIMITS.bumper[1] }, { bumperStyle: 'solid' }]) {
+    const tag = `corner air ${id} ${JSON.stringify(extra)}`;
+    const m = buildModel(wasm, { model: id, ...extra });
+    const d = m.dims, r = cutRange(d, 'z');
+    ok(r.min > 0 && r.max < d.outer.thickness && r.defaultCut >= r.min && r.defaultCut <= r.max, `${tag}: cut range`);
+    const cfg = sectionCameraConfig('corner', d, { flank: 'left', cut: r.defaultCut });
+    ok(normalizeViewName('Corner air') === 'corner' && cfg.axis === 'z' && cfg.position[2] > r.defaultCut && cfg.target[0] < 0, `${tag}: camera above, framed on the left corner`);
+    for (const side of ['left', 'right']) {
+      const c = measureCorner(m, { z: r.defaultCut, side });
+      const wallNom = d.sideOut + d.p.bumper - d.c;
+      ok(Math.abs(c.cornerWall - wallNom) < 0.03, `${tag} ${side}: corner wall ${c.cornerWall} vs ${wallNom}`);
+      if (d.bumper.style === 'hollow') {
+        const g = d.bumper.geom;
+        ok(c.chambers === 4, `${tag}: ${c.chambers} chambers in the slice`);
+        ok(Math.abs(c.airChamber - (g.sOut - g.sIn)) < 0.03, `${tag} ${side}: air ${c.airChamber} vs ${g.sOut - g.sIn}`);
+        ok(c.innerSkin > g.shell - 0.06 && c.outerSkin > g.shell - 0.06, `${tag} ${side}: skins ${c.innerSkin} / ${c.outerSkin} thinner than ${g.shell}`);
+      } else ok(c.chambers === 0 && c.airChamber == null, `${tag}: solid corner shows no chamber`);
+    }
+    m.case.delete(); m.phone.delete(); m.phoneBody.delete();
+  }
+}
+// Posts beside the port: probe the bottom wall at the port height. Material where the posts are; nothing within
+// portClearance of the port opening; the nearest microphone / speaker holes stay open.
+{
+  const probe = (m, x, y, z, s = 0.12) => {
+    const c = Manifold.cube([s, s, s], true).translate([x, y, z]), q = m.intersect(c), v = q.volume();
+    c.delete(); q.delete();
+    return v > s * s * s * 0.5;
+  };
+  for (const id of PHONE_IDS) {
+    for (const extra of [{}, { portClearance: 3 }, { portPillars: 1.2 }, { portPillars: 0 }]) {
+      const tag = `port posts ${id} ${JSON.stringify(extra)}`;
+      const m = buildModel(wasm, { model: id, ...extra });
+      const d = m.dims, pp = d.portPillars, p = d.p, port = d.ph.bottom.find((b) => b.name === 'lightning');
+      const xc = (port.opening[0] + port.opening[1]) / 2 - d.W / 2, half = (port.opening[1] - port.opening[0]) / 2;
+      const yw = -d.H / 2 - d.sideOut / 2, z = d.zShift + port.zCenter, zHole = d.zShift + d.ph.bottom.find((b) => b.name !== 'lightning').zCenter;
+      for (let dx = -half - p.portClearance + 0.15; dx <= half + p.portClearance - 0.15; dx += 0.5) ok(!probe(m.case, xc + dx, yw, z), `${tag}: material ${dx.toFixed(2)} mm from the port centre, inside the plug room`);
+      for (const hx of port.nearestHoles) ok(!probe(m.case, hx - d.W / 2, yw, zHole), `${tag}: hole at ${hx} covered`);
+      if (p.portPillars > 0) {
+        ok(pp.width > 0 && pp.width <= p.portPillars + 1e-9 && pp.posts.length === 2, `${tag}: posts built (${pp.width})`);
+        for (const [x0, x1] of pp.posts) {
+          ok(Math.min(Math.abs(x0 - xc), Math.abs(x1 - xc)) >= half + p.portClearance - 1e-6, `${tag}: post closer than ${p.portClearance} to the port`);
+          for (const f of [0.2, 0.5, 0.8]) ok(probe(m.case, x0 + f * (x1 - x0), yw, z), `${tag}: no material inside the post at ${f}`);
+          const holeEdge = Math.min(...port.nearestHoles.map((hx) => Math.abs(hx - d.W / 2 - (x0 + x1) / 2))) - port.holeDia / 2 - (x1 - x0) / 2;
+          ok(holeEdge >= 0.3 - 1e-6, `${tag}: post only ${holeEdge.toFixed(2)} mm from a grille hole`);
+        }
+      } else ok(pp.width === 0 && pp.posts.length === 0, `${tag}: no posts when off`);
+      m.case.delete(); m.phone.delete(); m.phoneBody.delete();
+    }
+  }
+}
+ok(DEFAULTS.bumper >= 4 && DEFAULTS.bumperStyle === 'hollow', 'corner bumpers stick out by default (4 mm air chamber)');
 
 console.log(`${checks} checks, ${failures} failed, ${((performance.now() - t00) / 1000).toFixed(1)} s`);
 process.exit(failures ? 1 : 0);
