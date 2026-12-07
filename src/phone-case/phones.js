@@ -8,6 +8,16 @@
 //  - y for every feature is the distance from the top outer edge (same in both views);
 //  - z is measured from the back face (z = depth / 2 for features Apple centres on the mid-plane).
 // "zCenter"/"zSize" of buttons: across the thickness. "protrusion": how far the control sticks out of the side.
+//
+// What the case does at each feature is data too, so the geometry never looks at names:
+//  - buttons: covered or cut out as the user picks, unless `alwaysOpen` says the control is always cut open:
+//      alwaysOpen: 'switch'   a control that has to be flipped (ring/silent): cut switchMargin past it, clamped
+//                             short of the next opening and inside the back face and the glass;
+//      alwaysOpen: 'keepout'  Apple asks for a keepout free of case material: `keepout` gives its length along the
+//                             side, height across the thickness, corner radius r and flareDeg (walls opening outward).
+//    `label` is the name shown to people (default: name with spaces).
+//  - bottom: `port: true` for the charging port (Apple's connector keepout, `opening` = the real port's x range);
+//    the others are speaker/mic rows.
 
 export const PHONES = {
   'iphone-12-mini': {
@@ -76,7 +86,7 @@ export const PHONES = {
     buttons: [
       // Left side (x = 0). y0/y1 from the top edge.
       // Apple gives centres (23.37, 36.68, 50.68 from the top) and half-lengths (2.85 switch, 5.65 volume).
-      { name: 'ring-silent', side: 'left', y0: 20.52, y1: 26.22, zCenter: 3.69, zSize: 2.15, protrusion: 0.6 },
+      { name: 'ring-silent', label: 'ring/silent switch', alwaysOpen: 'switch', side: 'left', y0: 20.52, y1: 26.22, zCenter: 3.69, zSize: 2.15, protrusion: 0.6 },
       { name: 'volume-up', side: 'left', y0: 31.03, y1: 42.33, zCenter: 3.69, zSize: 2.76, protrusion: 0.45 },
       { name: 'volume-down', side: 'left', y0: 45.03, y1: 56.33, zCenter: 3.69, zSize: 2.76, protrusion: 0.45 },
       // SIM tray (left side, centre 96.67 from the top) is flush, not a control: not opened.
@@ -187,7 +197,7 @@ export const PHONES = {
     },
     buttons: [
       // Left side (x = 0): ring/silent switch starts 20.58 from the top (length ~5.6), volume centres 36.09 / 49.20 from the top (half length 5.46).
-      { name: 'ring-silent', side: 'left', y0: 20.58, y1: 26.19, zCenter: 4.16, zSize: 2.01, protrusion: 0.43 },
+      { name: 'ring-silent', label: 'ring/silent switch', alwaysOpen: 'switch', side: 'left', y0: 20.58, y1: 26.19, zCenter: 4.16, zSize: 2.01, protrusion: 0.43 },
       { name: 'volume-up', side: 'left', y0: 30.63, y1: 41.55, zCenter: 4.16, zSize: 2.78, protrusion: 0.38 },
       { name: 'volume-down', side: 'left', y0: 43.74, y1: 54.66, zCenter: 4.16, zSize: 2.78, protrusion: 0.38 },
       // Right side (x = width): side button centre 42.65 from the top, half length 8.55.
@@ -306,7 +316,7 @@ export const PHONES = {
       // Left side (x = 0). Apple gives centres from the top and half-lengths (2X 2.96 switch, 4X 5.90 volume);
       // across the thickness the switch pocket is 2.35 tall centred 3.85 from the back, the buttons 3.26 tall
       // centred 3.92 from the back. Protrusion from the front view labels (0.60 switch, 0.45 buttons).
-      { name: 'ring-silent', side: 'left', y0: 28.18, y1: 34.1, zCenter: 3.85, zSize: 2.35, protrusion: 0.6 },
+      { name: 'ring-silent', label: 'ring/silent switch', alwaysOpen: 'switch', side: 'left', y0: 28.18, y1: 34.1, zCenter: 3.85, zSize: 2.35, protrusion: 0.6 },
       { name: 'volume-up', side: 'left', y0: 38.69, y1: 50.49, zCenter: 3.92, zSize: 3.26, protrusion: 0.45 },
       { name: 'volume-down', side: 'left', y0: 52.89, y1: 64.69, zCenter: 3.92, zSize: 3.26, protrusion: 0.45 },
       // SIM tray (left side, centre 86.24 from the top, half-length 7.97) is flush, not a control: not opened.
@@ -440,7 +450,7 @@ export const PHONES = {
       // Camera Control: centre 111.82, half-length 8.55, 3.13 tall, flush with the side (0.00). It is a touch and
       // pressure sensor: Apple asks for a "typical keepout" free of case material, 25.00 x 8.40 (2X 4.20) R 2.20
       // measured at the surface, its walls opening outward at 55 deg all around (sheet 2): always cut open.
-      { name: 'camera-control', side: 'right', y0: 103.27, y1: 120.37, zCenter: 4.375, zSize: 3.13, protrusion: 0,
+      { name: 'camera-control', label: 'Camera Control', alwaysOpen: 'keepout', side: 'right', y0: 103.27, y1: 120.37, zCenter: 4.375, zSize: 3.13, protrusion: 0,
         keepout: { length: 25.0, height: 8.4, r: 2.2, flareDeg: 55 } },
     ],
     bottom: [
@@ -475,6 +485,16 @@ export const PHONE_IDS = Object.keys(PHONES);
 
 // The charging port entry of `bottom` (Lightning or USB-C).
 export const isPort = (b) => !!b.port;
-// Side controls that are always cut open, also with button covers: the ring/silent switch (it has to be flipped)
-// and anything with an Apple keepout of its own (Camera Control).
-export const isAlwaysOpen = (b) => b.name === 'ring-silent' || !!b.keepout;
+// Side controls that are always cut open, also with button covers (see `alwaysOpen` above).
+export const isAlwaysOpen = (b) => !!b.alwaysOpen;
+// Name of a feature as shown to people.
+export const featureLabel = (b) => b.label ?? b.name.replace(/-/g, ' ');
+
+// Data checks, so a mistake in a new entry fails loudly instead of building a wrong case.
+for (const [id, ph] of Object.entries(PHONES)) {
+  for (const b of ph.buttons) {
+    if (b.alwaysOpen && !['switch', 'keepout'].includes(b.alwaysOpen)) throw new Error(`${id} ${b.name}: unknown alwaysOpen '${b.alwaysOpen}'`);
+    if ((b.alwaysOpen === 'keepout') !== !!b.keepout) throw new Error(`${id} ${b.name}: alwaysOpen 'keepout' and keepout data go together`);
+  }
+  if (ph.bottom.filter(isPort).length > 1) throw new Error(`${id}: more than one port`);
+}

@@ -32,6 +32,7 @@ const APPLE = {
       [0, 1.195], [0, 6.195],
       [0.01, 6.635], [0.15, 7.055], [0.51, 7.285], [0.95, 7.315], [1.15, 7.39],
     ],
+    dents: [0.95], // the flat-area start (1.15) makes the table non-convex here: ~0.042 mm
     camera: { x0: 33.45, y0: 1.67, w: 29.09, h: 32.28, cornerRadius: 8.8 },
     flash: { x: 42.0, y: 17.81, diameter: 5.66 },
     mic: { x: 42.0, y: 10.22, diameter: 2.4 },
@@ -64,6 +65,7 @@ const APPLE = {
       [0, 1.195], [0, 6.655],
       [0, 7.085], [0.13, 7.495], [0.48, 7.735], [0.91, 7.775], [1.05, 7.85],
     ],
+    dents: [0.91], // the flat-area start (1.05) makes the table non-convex here: ~0.046 mm
     camera: { x0: 27.33, y0: 2.19, w: 41.93, h: 43.42, cornerRadius: 12.3 },
     flash: { x: 39.33, y: 10.32, diameter: 6.9 },
     mic: { x: 33.54, y: 33.98, diameter: 1.15 },
@@ -406,10 +408,9 @@ function checkPhoneBodyOracle(id) {
   ok(sliceY0.length === 1 && isConvexPoly(sliceY0[0]), `${tag}: Y=0 section is convex`);
   ok(sliceX0.length === 1 && isConvexPoly(sliceX0[0]), `${tag}: X=0 section is convex`);
   for (const [u, z] of ref.section) {
-    // Documented exceptions: the flat-area start (12 mini 1.15, 14 Pro 1.05) makes Apple's table non-convex at the
-    // last tabulated point (12 mini u = 0.95: ~0.042 mm, 14 Pro u = 0.91: ~0.046 mm). The body is a convex hull,
-    // so it passes just outside that point: the phone model is a hair larger there, the case a hair looser.
-    const dent = (id === 'iphone-12-mini' && Math.abs(u - 0.95) < 0.01) || (id === 'iphone-14-pro' && Math.abs(u - 0.91) < 0.01);
+    // Documented exceptions (ref.dents): points where Apple's table is not convex. The body is a convex hull, so
+    // it passes just outside them: the phone model is a hair larger there, the case a hair looser.
+    const dent = (ref.dents || []).some((q) => Math.abs(u - q) < 0.01);
     const tol = dent ? 0.05 : 0.02;
     const dRight = distToPolys(sliceY0, [ref.W / 2 - u, zs + z]);
     const dLeft = distToPolys(sliceY0, [-(ref.W / 2 - u), zs + z]);
@@ -491,8 +492,11 @@ function check(name, params) {
   ok(gap >= c - 0.02 && gap <= c + 0.02, `${tag}: mesh minGap ${gap.toFixed(4)} vs clearance ${c}`);
   // Independent flat-back & straight-side clearance probe from sliced mesh (when no pattern occupies that exact spot)
   if (p.backPattern === 'none' && p.sidePattern === 'none') {
-    // [x, z] well below buttons & camera (on the 17 Pro Max y = -25 crosses the Camera Control opening: go lower)
-    const yMid = ph.buttons.some((b) => Math.abs(H / 2 - (b.y0 + b.y1) / 2 + 25) < (b.y1 - b.y0) / 2 + 15) ? -H / 2 + 30 : -25;
+    // [x, z] below the camera, at least 3 mm clear of every side opening: the first such y from -25 down
+    let yMid = -25;
+    const nearOpening = (y) => d.openings.some((o) => o.face !== 'bottom' && H / 2 - o.keep.b - 3 < y && y < H / 2 - o.keep.a + 3);
+    while (nearOpening(yMid) && yMid > -H / 2 + 25) yMid -= 1;
+    ok(!nearOpening(yMid), `${tag}: no straight side wall left to probe`);
     const midY = sliceAxis(cs, 'y', yMid);
     const sideHit = Math.min(...midY.map((poly) => rayPolyHit(poly, [ref.W / 2, zs + ref.widestZ], [1, 0])));
     const backHit = Math.min(...midY.map((poly) => rayPolyHit(poly, [0, zs], [0, -1])));
@@ -593,8 +597,9 @@ function check(name, params) {
     const plain = buildModel(wasm, { ...params, backArt: 'none' });
     const at = (z) => { const q = plain.case.slice(z).subtract(cs.slice(z)); return q; };
     const depth = Math.min(p.artDepth, d.back - 0.6);
-    // (the eyesweb logo is three thin arcs and a dot: about 130 mm2 of grooves at 50 mm, the pictures 200+)
-    ok(at(0.05).area() > (p.backArt === 'eyesweb' ? 100 : 200), `${tag}: artwork is missing`);
+    // what is engraved is the picture the info reports (and not a speck of it)
+    const artArea = at(0.05).area(), claimed = d.patterns.art.areaMm2;
+    ok(claimed > 50 && Math.abs(artArea - claimed) < 0.02 * claimed + 0.5, `${tag}: artwork is missing (${artArea.toFixed(1)} vs ${claimed} mm2)`);
     ok(at(depth + 0.02).area() < 0.01, `${tag}: artwork deeper than ${depth}`);
     ok(at(0.05).offset(-1.6, 'Round', 2, 16).area() < 0.01, `${tag}: artwork groove wider than 3.2 mm (unsupported roof)`);
     ok(cs.genus() === plain.case.genus() && cs.decompose().length === plain.case.decompose().length, `${tag}: artwork changes the topology`);
@@ -666,9 +671,8 @@ function check(name, params) {
 
   // Ring/silent switch opening: switchMargin past the switch (less only where it would come within 1 mm of the next
   // button opening or 0.4 mm of the back face / glass plane), open right through the wall, solid beyond it.
-  const sw = ph.buttons.find((b) => b.name === 'ring-silent');
-  if (sw) {
-    const sc = d.switchCut, m = p.switchMargin, sgn = sw.side === 'left' ? -1 : 1;
+  for (const sw of ph.buttons.filter((b) => b.alwaysOpen === 'switch')) {
+    const sc = d.openings.find((o) => o.kind === 'switch' && o.name === sw.name), m = p.switchMargin, sgn = sw.side === 'left' ? -1 : 1;
     const nb = ph.buttons.filter((b) => b.side === sw.side && b !== sw && b.y0 >= sw.y1).sort((a, b) => a.y0 - b.y0)[0];
     const nbEdge = nb ? nb.y0 - (cover ? 0.3 : p.buttonMargin) : Infinity;
     const expY1 = Math.min(sw.y1 + m, nbEdge - 1.0), expY0 = sw.y0 - m;
@@ -684,10 +688,17 @@ function check(name, params) {
     if (nb) ok(probe(model, box(xa, xb, H / 2 - (nbEdge - 0.15), H / 2 - (expY1 + 0.15), zs + expZ0 + 0.3, zs + expZ1 - 0.3)) > 0.05, `${tag}: no wall left between the switch opening and ${nb.name}`);
   }
 
+  // The openings list covers every button and bottom feature exactly once, on the face the data puts it on.
+  {
+    const seen = d.openings.flatMap((o) => (o.names || [o.name]).map((n) => `${o.face}:${n}`)).sort();
+    const want = [...ph.buttons.map((q) => `${q.side}:${q.name}`), ...ph.bottom.map((q) => `bottom:${q.name}`)].sort();
+    ok(JSON.stringify(seen) === JSON.stringify(want), `${tag}: openings list (${seen.join(', ')})`);
+  }
+
   // Always-open keepouts (Camera Control): the full keepout (length x height, clamped 0.4 mm inside the faces) is open
   // right through the wall, whatever the buttons mode.
-  for (const b of ph.buttons.filter((q) => q.keepout)) {
-    const k = (d.keepoutCuts || []).find((q) => q.name === b.name), sgn = b.side === 'left' ? -1 : 1, yc = (b.y0 + b.y1) / 2;
+  for (const b of ph.buttons.filter((q) => q.alwaysOpen === 'keepout')) {
+    const k = d.openings.find((q) => q.kind === 'keepout' && q.name === b.name), sgn = b.side === 'left' ? -1 : 1, yc = (b.y0 + b.y1) / 2;
     const expZ0 = Math.max(b.zCenter - b.keepout.height / 2, 0.4), expZ1 = Math.min(b.zCenter + b.keepout.height / 2, D - 0.4);
     ok(k && Math.abs(k.y0 - (yc - b.keepout.length / 2)) < 1e-9 && Math.abs(k.y1 - (yc + b.keepout.length / 2)) < 1e-9 && Math.abs(k.z0 - expZ0) < 1e-9 && Math.abs(k.z1 - expZ1) < 1e-9, `${tag}: ${b.name} keepout extent`);
     if (!k) continue;

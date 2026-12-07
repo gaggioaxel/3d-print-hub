@@ -9,11 +9,11 @@
 // phone, the cavity and the outer shell are all convex hulls of a few plan outlines stacked at
 // different heights. The lip underside is a 45 degree chamfer (prints without supports).
 
-import { PHONES, PHONE_IDS, isPort, isAlwaysOpen } from './phones.js';
+import { PHONES, PHONE_IDS, isPort, isAlwaysOpen, featureLabel } from './phones.js';
 import { ARTWORKS } from './artwork.js';
 import { BACK_PATTERNS, SIDE_PATTERNS, PATTERN_MODES, buildBackPattern, buildSidePattern } from './patterns.js';
 
-export { PHONES, PHONE_IDS, isPort, isAlwaysOpen, BACK_PATTERNS, SIDE_PATTERNS, PATTERN_MODES };
+export { PHONES, PHONE_IDS, isPort, isAlwaysOpen, featureLabel, BACK_PATTERNS, SIDE_PATTERNS, PATTERN_MODES };
 
 export const DEFAULTS = {
   model: 'iphone-12-mini',
@@ -423,7 +423,7 @@ export function derive(params) {
   // Camera plateau across the width (17 Pro Max): a pocket plateau.height + c deep in the inside of the back.
   // What is left of the back over it; at 0 or less the case is open over the whole plateau.
   const plateau = ph.plateau ? { height: ph.plateau.height, bottom: ph.plateau.bottom, skin: round2(back - ph.plateau.height), open: back - ph.plateau.height < 1e-9 } : null;
-  return {
+  const d = {
     p, ph, W, H, D, r, e, c, wall, back, backRequested: p.back, backRaised, camTop, cameraRecessed, inset, R, sStart, zStart,
     sGlass, sOpen, lipOverlap, lipOverlapRequested: p.lipOverlap, lipOverlapClamped, screenGap: p.screenGap, hookGap,
     zChamfer, lipEff, zTop, hookThickness, roundOut, roundIn, roundInH, K, gapDriven, plateBottom, zMin, zShift: -zMin, sideOut,
@@ -431,6 +431,8 @@ export function derive(params) {
     outer: { width: round2(W + 2 * sideOut), height: round2(H + 2 * sideOut), thickness: round2(zTop - zMin) },
     magsafe: !!ph.magsafe,
   };
+  d.openings = sideOpenings(d, p); // everything cut, pocketed or kept clear in the side walls
+  return d;
 }
 const round2 = (v) => Math.round(v * 100) / 100;
 
@@ -444,26 +446,72 @@ export function coverGeometry(d, protrusion, gap = DEFAULTS.buttonGap) {
   return { inner, outer: outerFace, thickness: outerFace - inner, gap: round2(inner - protrusion), tooThin };
 }
 
-// Opening for the ring/silent switch (always cut, also with button covers), in phone coordinates: y from the top
-// edge, z above the back face. It extends switchMargin past the switch along the side and across the thickness, but
+// ---------- Openings in the side walls (no WASM) ----------
+// Every opening of the side wall, worked out once from the phone data (phones.js says what each feature needs)
+// and used by everything else: the solids that cut or cover it, the patterns that keep clear of it, the info
+// JSON and the tests. Phone frame: `a`..`b` runs along the face (y from the top edge on the left / right sides,
+// x from the left edge on the bottom), z0..z1 across the thickness from the back face.
+//   kind 'switch'   always open, switchMargin past the control (alwaysOpen: 'switch');
+//        'keepout'  always open, Apple's keepout at the phone's surface, ends flaring outward (alwaysOpen: 'keepout');
+//        'cutout'   open slot, buttonMargin round the buttons (neighbours closer than MIN_WEB merge into one);
+//        'cover'    pocket in the inside of the wall over the buttons (merged likewise), covered by a membrane;
+//        'port'     the charging port (Apple's connector keepout + PORT_MARGIN);
+//        'grille'   a speaker / microphone row.
+// `keep` is the footprint on the outer face that the patterns stay clear of (they add patternMargin).
+export function sideOpenings(d, p) {
+  const { ph } = d;
+  const out = [];
+  for (const side of ['left', 'right']) {
+    const list = ph.buttons.filter((b) => b.side === side);
+    for (const b of list.filter((q) => q.alwaysOpen === 'keepout')) {
+      const k = keepoutOpening(d, b), g = (d.sideOut + 0.3) * k.flare; // the flared ends, as wide as at the outer face
+      out.push({ ...k, kind: 'keepout', face: side, label: featureLabel(b), a: k.y0, b: k.y1, keep: { a: k.y0 - g, b: k.y1 + g, z0: k.z0, z1: k.z1 } });
+    }
+    for (const sw of list.filter((q) => q.alwaysOpen === 'switch')) {
+      const s = switchOpening(d, p, sw);
+      out.push({ ...s, kind: 'switch', face: side, name: sw.name, label: featureLabel(sw), a: s.y0, b: s.y1, keep: { a: s.y0, b: s.y1, z0: s.z0, z1: s.z1 } });
+    }
+    const plain = list.filter((b) => !isAlwaysOpen(b));
+    if (p.buttons === 'cover') {
+      for (const g of mergeRanges(plain, COVER_POCKET)) {
+        const z0 = g.zCenter - g.zSize / 2 - COVER_POCKET, z1 = g.zCenter + g.zSize / 2 + COVER_POCKET;
+        // the bump on the membrane reaches 0.3 past the pocket
+        out.push({ ...g, kind: 'cover', face: side, z0, z1, keep: { a: g.a - 0.3, b: g.b + 0.3, z0: z0 - 0.3, z1: z1 + 0.3 } });
+      }
+    } else {
+      for (const g of mergeRanges(plain, p.buttonMargin)) {
+        const z0 = g.zCenter - g.zSize / 2 - p.buttonMargin, z1 = g.zCenter + g.zSize / 2 + p.buttonMargin;
+        out.push({ ...g, kind: 'cutout', face: side, z0, z1, keep: { a: g.a, b: g.b, z0, z1 } });
+      }
+    }
+  }
+  for (const b of ph.bottom) {
+    if (isPort(b)) {
+      const m = PORT_MARGIN, a = b.xCenter - b.width / 2 - m, bb = b.xCenter + b.width / 2 + m, z0 = b.zCenter - b.height / 2 - m, z1 = b.zCenter + b.height / 2 + m;
+      out.push({ kind: 'port', face: 'bottom', name: b.name, label: featureLabel(b), src: b, a, b: bb, z0, z1, keep: { a, b: bb, z0, z1 } });
+    } else {
+      const a = b.x0 - GRILLE_X, bb = b.x1 + GRILLE_X, z0 = b.zCenter - b.height / 2 - GRILLE_Z, z1 = b.zCenter + b.height / 2 + GRILLE_Z;
+      out.push({ kind: 'grille', face: 'bottom', name: b.name, label: featureLabel(b), src: b, a, b: bb, z0, z1, keep: { a, b: bb, z0, z1 } });
+    }
+  }
+  return out;
+}
+
+// Opening for a control that has to be flipped (ring/silent switch), always cut, also with button covers.
+// It extends switchMargin past the switch along the side and across the thickness, but
 // - along the side it stops MIN_WEB short of the next opening on that side (cover pocket or cutout of a neighbour);
 // - across the thickness it stays SWITCH_Z_KEEP above the back face and below the glass, so the back plate and
 //   the screen lip run on unbroken over it.
-// Returns null when the phone has no switch.
-export function switchOpening(d, p) {
-  const sw = d.ph.buttons.find((b) => b.name === 'ring-silent');
-  if (!sw) return null;
+function switchOpening(d, p, sw) {
   const m = p.switchMargin;
-  let lo = sw.y0 - m, hi = sw.y1 + m;
-  let roomBefore = Infinity, roomAfter = Infinity;
+  let roomBefore = -Infinity, roomAfter = Infinity;
   for (const b of d.ph.buttons) {
     if (b === sw || b.side !== sw.side) continue;
     const g = p.buttons === 'cover' ? COVER_POCKET : p.buttonMargin;
     if (b.y0 >= sw.y1) roomAfter = Math.min(roomAfter, b.y0 - g - MIN_WEB);
-    else if (b.y1 <= sw.y0) roomBefore = Math.max(roomBefore === Infinity ? -Infinity : roomBefore, b.y1 + g + MIN_WEB);
+    else if (b.y1 <= sw.y0) roomBefore = Math.max(roomBefore, b.y1 + g + MIN_WEB);
   }
-  if (roomBefore === Infinity) roomBefore = -Infinity;
-  const yLo = Math.max(lo, roomBefore), yHi = Math.min(hi, roomAfter);
+  const yLo = Math.max(sw.y0 - m, roomBefore), yHi = Math.min(sw.y1 + m, roomAfter);
   const zLo = Math.max(sw.zCenter - sw.zSize / 2 - m, SWITCH_Z_KEEP), zHi = Math.min(sw.zCenter + sw.zSize / 2 + m, d.D - SWITCH_Z_KEEP);
   const along = Math.min(sw.y0 - yLo, yHi - sw.y1), across = Math.min(sw.zCenter - sw.zSize / 2 - zLo, zHi - sw.zCenter - sw.zSize / 2);
   return {
@@ -478,7 +526,7 @@ export function switchOpening(d, p) {
 // side and keepout.height across the thickness, both measured at the phone's surface, corner radius keepout.r;
 // along the side its ends open outward at keepout.flareDeg from the surface. Across the thickness it stays
 // SWITCH_Z_KEEP above the back face and below the glass (like the switch), so the back and the lip run on.
-export function keepoutOpening(d, b) {
+function keepoutOpening(d, b) {
   const k = b.keepout, yc = (b.y0 + b.y1) / 2;
   const z0 = Math.max(b.zCenter - k.height / 2, SWITCH_Z_KEEP), z1 = Math.min(b.zCenter + k.height / 2, d.D - SWITCH_Z_KEEP);
   const flare = 1 / Math.tan((k.flareDeg * Math.PI) / 180); // growth of each end per mm away from the phone's side
@@ -488,8 +536,8 @@ export function keepoutOpening(d, b) {
   };
 }
 
-// Groups the openings of one side: ranges closer than MIN_WEB (after margins) are merged into one.
-export function mergeRanges(items, margin) {
+// Groups the buttons of one side: ranges closer than MIN_WEB (after margins) are merged into one.
+function mergeRanges(items, margin) {
   const sorted = items.map((b) => ({ ...b, a: b.y0 - margin, b: b.y1 + margin })).sort((m, n) => m.a - n.a);
   const out = [];
   for (const it of sorted) {
@@ -499,9 +547,10 @@ export function mergeRanges(items, margin) {
       last.zSize = Math.max(last.zSize, it.zSize);
       last.protrusion = Math.max(last.protrusion, it.protrusion);
       last.names.push(it.name);
-    } else out.push({ ...it, names: [it.name] });
+      last.labels.push(featureLabel(it));
+    } else out.push({ ...it, names: [it.name], labels: [featureLabel(it)] });
   }
-  return out;
+  return out.map(({ labels, ...g }) => ({ ...g, label: labels.join(' + ') }));
 }
 
 // ---------- Solids ----------
@@ -894,68 +943,67 @@ export function buildModel(wasm, params) {
     cy: H / 2 - op.y,
     rad: op.diameter / 2 + (op.coneDeg ? Math.tan(((op.coneDeg / 2) * Math.PI) / 180) * (c + back) : m),
   }));
+  // Openings in the back, each one convex hull of a few rounded rectangles / circles in plan: the camera (its window
+  // grown by cameraMargin, joined to the separate rear openings when there are any) and the pocket of a full-width
+  // camera plateau, which is closed on the outside but leaves less back. The camera cut, the back pattern and the
+  // artwork all keep clear of this one list.
+  const backKeepouts = [{ name: 'camera', open: true, rr: { cx: camX, cy: camY, w: cam.w + 2 * m, h: cam.h + 2 * m, rad: cam.cornerRadius + m }, circles: backOpenings.map((op) => ({ cx: op.cx, cy: op.cy, rad: op.rad })) }];
+  if (plat) backKeepouts.push({ name: 'plateau', open: false, rr: { cx: 0, cy: H / 2, w: W + 10, h: 2 * (plat.bottom + c), rad: 1 }, circles: [] });
+  const keepoutCS = (k) => {
+    const rr = T(rrectCS(k.rr.w, k.rr.h, k.rr.rad).translate([k.rr.cx, k.rr.cy]));
+    return k.circles.length ? T(CrossSection.hull([rr, ...k.circles.map((q) => T(CrossSection.circle(q.rad, SEG).translate([q.cx, q.cy])))])) : rr;
+  };
+  // ... as rounded rectangles grown by the margin, for the back pattern (a hull with circles becomes a chain of
+  // rectangles stepping from the window to each circle)
+  const keepoutRects = (k, pm) => {
+    const { cx, cy, w, h, rad } = k.rr, r0 = rad + pm, out = [{ cx, cy, hw: w / 2 + pm, hh: h / 2 + pm, rad: r0 }];
+    for (const q of k.circles) {
+      const r1 = q.rad + pm, steps = 8;
+      for (let i = 1; i <= steps; i++) {
+        const t = i / steps, rk = r0 + t * (r1 - r0) + (i < steps ? 0.08 : 0);
+        out.push({ cx: cx + t * (q.cx - cx), cy: cy + t * (q.cy - cy), hw: rk, hh: rk, rad: rk });
+      }
+    }
+    return out;
+  };
   const camZTop = backOpenings.length ? Math.max(-c + 0.15, 0.05) : -c + 0.15;
-  if (backOpenings.length) {
-    const parts = [T(rrectCS(cam.w + 2 * m, cam.h + 2 * m, cam.cornerRadius + m).translate([camX, camY]))];
-    for (const op of backOpenings) parts.push(T(CrossSection.circle(op.rad, SEG).translate([op.cx, op.cy])));
-    const camHull = T(CrossSection.hull(parts));
-    cuts.push(T(T(camHull.extrude(camZTop - (d.zMin - 2))).translate([0, 0, d.zMin - 2])));
-  } else {
-    cuts.push(prismZ(camX, camY, cam.w + 2 * m, cam.h + 2 * m, cam.cornerRadius + m, d.zMin - 2, camZTop));
-  }
-  const camCut = cuts[cuts.length - 1];
+  for (const k of backKeepouts.filter((q) => q.open)) cuts.push(T(T(keepoutCS(k).extrude(camZTop - (d.zMin - 2))).translate([0, 0, d.zMin - 2])));
 
-  // Side buttons.
+  // Side buttons: one solid (or pocket, pad and bump) per entry of the openings list.
   const thru = sideOut + p.bumper + 2; // outer extent of a through cut, from the phone side
+  const { openings } = d;
   const covers = [];
-  const keepoutCuts = [];
-  const switchCut = switchOpening(d, p);
-  for (const side of ['left', 'right']) {
-    const sgn = side === 'left' ? -1 : 1;
+  for (const o of openings.filter((q) => q.face !== 'bottom')) {
+    const sgn = o.face === 'left' ? -1 : 1;
     const xr = (inner, outer) => (sgn < 0 ? [-W / 2 - outer, -W / 2 - inner] : [W / 2 + inner, W / 2 + outer]);
-    const list = ph.buttons.filter((b) => b.side === side);
-    const isCover = (b) => p.buttons === 'cover' && !isAlwaysOpen(b);
-    // The ring/silent switch has its own opening (switchMargin, see switchOpening()), Camera Control Apple's keepout
-    // (keepoutOpening()); the other cutouts use buttonMargin.
-    const cutList = list.filter((b) => !isCover(b) && !isAlwaysOpen(b)), coverList = list.filter(isCover);
-    for (const b of list.filter((bb) => bb.keepout)) {
-      const k = keepoutOpening(d, b), yc = H / 2 - (k.y0 + k.y1) / 2, zc = (k.z0 + k.z1) / 2, zs = k.z1 - k.z0;
-      // flared ends: exactly k.length long at the phone's side (x = W/2), longer outward
-      const at = (t, t2) => { const L = k.length + 2 * t * k.flare, [xa, xb] = xr(t, t2); return prismX(yc, zc, L, zs, Math.min(k.r + Math.max(t, 0) * k.flare, L / 2, zs / 2), xa, xb); };
+    const len = o.b - o.a, zs = o.z1 - o.z0, yc = H / 2 - (o.a + o.b) / 2, zc = (o.z0 + o.z1) / 2;
+    const slotR = Math.min(len, zs, 2 * SLOT_R) / 2;
+    if (o.kind === 'keepout') {
+      // flared ends: exactly o.length long at the phone's side (x = W/2), longer outward
+      const at = (t, t2) => { const L = len + 2 * t * o.flare, [xa, xb] = xr(t, t2); return prismX(yc, zc, L, zs, Math.min(o.r + Math.max(t, 0) * o.flare, L / 2, zs / 2), xa, xb); };
       cuts.push(T(Manifold.hull([at(-0.3, -0.29), at(thru - 0.01, thru)])));
-      keepoutCuts.push(k);
-    }
-    if (switchCut && switchCut.side === side) {
-      const sw = switchCut, len = sw.y1 - sw.y0, zs = sw.z1 - sw.z0;
+    } else if (o.kind === 'switch' || o.kind === 'cutout') {
       const [xa, xb] = xr(-0.3, thru);
-      cuts.push(prismX(H / 2 - (sw.y0 + sw.y1) / 2, (sw.z0 + sw.z1) / 2, len, zs, Math.min(len, zs, 2 * SLOT_R) / 2, xa, xb));
-    }
-    for (const g of mergeRanges(cutList, p.buttonMargin)) {
-      const len = g.b - g.a, zs = g.zSize + 2 * p.buttonMargin;
-      const [xa, xb] = xr(-0.3, thru);
-      cuts.push(prismX(H / 2 - (g.a + g.b) / 2, g.zCenter, len, zs, Math.min(len, zs, 2 * SLOT_R) / 2, xa, xb));
-    }
-    for (const g of mergeRanges(coverList, COVER_POCKET)) {
-      const cg = coverGeometry(d, g.protrusion, p.buttonGap);
-      covers.push({ names: g.names, ...cg, side });
-      const len = g.b - g.a, zs = g.zSize + 2 * COVER_POCKET;
-      const yc = H / 2 - (g.a + g.b) / 2;
+      cuts.push(prismX(yc, zc, len, zs, slotR, xa, xb));
+    } else if (o.kind === 'cover') {
+      const cg = coverGeometry(d, o.protrusion, p.buttonGap);
+      covers.push({ names: o.names, ...cg, side: o.face });
       const [pa, pb] = xr(-0.3, cg.inner);
-      cuts.push(prismX(yc, g.zCenter, len, zs, Math.min(len, zs, 2 * SLOT_R) / 2, pa, pb));
+      cuts.push(prismX(yc, zc, len, zs, slotR, pa, pb));
       // Loose fit (clearance wider than button + gap): a pad on the inside of the wall reaches down to the
       // button, so the cover still rests on it instead of leaving the clearance as air.
       if (cg.inner < c - 0.01) {
         const [qa, qb] = xr(cg.inner, c + 0.2);
-        adds.push(prismX(yc, g.zCenter, len, zs, Math.min(len, zs, 2 * SLOT_R) / 2, qa, qb));
+        adds.push(prismX(yc, zc, len, zs, slotR, qa, qb));
         covers[covers.length - 1].pad = round2(c - cg.inner);
       }
       // Bump: a low dome on the outside of the membrane (tapered slab).
-      const bl = g.b - g.a - 2 * COVER_POCKET; // button length
-      const bz = g.zSize;
+      const bl = len - 2 * COVER_POCKET; // button length
+      const bz = o.zSize;
       const [ba, bb] = xr(cg.outer - 0.45, cg.outer);
       const [ta, tb] = xr(cg.outer + BUMP - 0.05, cg.outer + BUMP);
-      const base = prismX(yc, g.zCenter, bl + 0.6, bz + 0.6, Math.min(bl + 0.6, bz + 0.6) / 2, ba, bb);
-      const top = prismX(yc, g.zCenter, Math.max(bl - 0.4, 0.8), Math.max(bz - 0.4, 0.8), Math.min(Math.max(bl - 0.4, 0.8), Math.max(bz - 0.4, 0.8)) / 2, ta, tb);
+      const base = prismX(yc, zc, bl + 0.6, bz + 0.6, Math.min(bl + 0.6, bz + 0.6) / 2, ba, bb);
+      const top = prismX(yc, zc, Math.max(bl - 0.4, 0.8), Math.max(bz - 0.4, 0.8), Math.min(Math.max(bl - 0.4, 0.8), Math.max(bz - 0.4, 0.8)) / 2, ta, tb);
       adds.push(T(Manifold.hull([base, top])));
     }
   }
@@ -985,8 +1033,9 @@ export function buildModel(wasm, params) {
   const postBoxes = pillars.posts.map(([x0, x1]) => T(Manifold.cube([x1 - x0, thru + 2, 100]).translate([x0, -H / 2 - thru - 1, -50])));
   const bottomCut = (m) => (postBoxes.length ? T(m.subtract(T(Manifold.union(postBoxes)))) : m);
   const grilleInfo = { style: p.grille, rows: [], notes: [] };
-  for (const b of ph.bottom) {
-    if (isPort(b)) {
+  for (const o of openings.filter((q) => q.face === 'bottom')) {
+    const b = o.src;
+    if (o.kind === 'port') {
       // With posts, the opening reaches at least the posts: the whole plug room stays free even when it is wider
       // than Apple's keepout (large portClearance).
       const wPort = Math.max(b.width + 2 * PORT_MARGIN, pillars.gapBetween ? pillars.gapBetween + 0.1 : 0);
@@ -1031,9 +1080,8 @@ export function buildModel(wasm, params) {
     const depth = Math.min(p.artDepth, Math.max(0, d.back - MIN_BACK_LEFT));
     if (depth < p.artDepth - 1e-9) patInfo.warnings.push(`Artwork depth reduced from ${p.artDepth} to ${round2(depth)} mm so that ${MIN_BACK_LEFT} mm of the back remains.`);
     if (p.backPattern !== 'none') patInfo.warnings.push('The back pattern is not used while an artwork is engraved on the back.');
-    let camZone = T(T(camCut.project()).offset(p.patternMargin, 'Round', 2, 32));
-    // A full-width camera plateau: the picture stays below it (the back is thinner over its pocket).
-    if (plat) camZone = T(camZone.add(T(T(CrossSection.square([W + 20, plat.bottom + c + 20], false)).translate([-W / 2 - 10, H / 2 - plat.bottom - c - p.patternMargin]))));
+    // the picture stays clear of the camera and of a plateau pocket (the back is thinner over it)
+    const camZone = T(T(CrossSection.union(backKeepouts.map(keepoutCS))).offset(p.patternMargin, 'Round', 2, 32));
     const camLow = camZone.bounds().min[1];
     const cy = (camLow + (-H / 2 + d.eBack + p.patternMargin)) / 2 + p.artY;
     const grooves = [];
@@ -1108,21 +1156,7 @@ export function buildModel(wasm, params) {
       if (a > 1e-3 && b > 1e-3) reqRad = Math.max(reqRad, a + b + Math.sqrt(2 * a * b));
     }
     const rad = clamp(reqRad, 1, Math.max(1, Math.min(hw, hh)));
-    const keeps = [{ cx: camX, cy: camY, hw: (cam.w + 2 * m) / 2 + pm, hh: (cam.h + 2 * m) / 2 + pm, rad: cam.cornerRadius + m + pm }];
-    // Full-width camera plateau: no pattern over its pocket.
-    if (plat) keeps.push({ cx: 0, cy: H / 2, hw: W / 2 + pm + 5, hh: plat.bottom + c + pm, rad: 1 });
-    if (backOpenings.length) {
-      const r0 = cam.cornerRadius + m + pm;
-      for (const op of backOpenings) {
-        const r1 = op.rad + pm;
-        const steps = 8;
-        for (let k = 1; k <= steps; k++) {
-          const t = k / steps;
-          const rk = r0 + t * (r1 - r0) + (k < steps ? 0.08 : 0);
-          keeps.push({ cx: camX + t * (op.cx - camX), cy: camY + t * (op.cy - camY), hw: rk, hh: rk, rad: rk });
-        }
-      }
-    }
+    const keeps = backKeepouts.flatMap((k) => keepoutRects(k, pm));
     const res = buildBackPattern(wasm, T, { kind: p.backPattern, size: p.backPatternSize, web: p.backPatternWeb, hw, hh, rad, keeps });
     const through = p.backPatternMode === 'through';
     let depth = d.back;
@@ -1163,28 +1197,13 @@ export function buildModel(wasm, params) {
       const horizontal = f === 'top' || f === 'bottom'; // top/bottom faces run along X
       const half = horizontal ? W / 2 : H / 2;
       const ur = reach(half, r);
-      const keeps = [];
-      if (f === 'left' || f === 'right') {
-        for (const b of ph.buttons.filter((bb) => bb.side === f)) {
-          if (b.keepout) {
-            const k = keepoutOpening(d, b), g2 = (sideOut + 0.3) * k.flare;
-            const [ua, ub] = grow(H / 2 - k.y1 - g2, H / 2 - k.y0 + g2, pm);
-            const [za, zb] = grow(k.z0, k.z1, pm);
-            keeps.push({ u0: ua, u1: ub, z0: za, z1: zb });
-            continue;
-          }
-          if (b.name === 'ring-silent' && switchCut) {
-            const [ua, ub] = grow(H / 2 - switchCut.y1, H / 2 - switchCut.y0, pm);
-            const [za, zb] = grow(switchCut.z0, switchCut.z1, pm);
-            keeps.push({ u0: ua, u1: ub, z0: za, z1: zb });
-            continue;
-          }
-          const g = Math.max(p.buttons === 'cover' ? COVER_POCKET + 0.3 : p.buttonMargin, 0) + pm;
-          const [ua, ub] = grow(H / 2 - b.y1, H / 2 - b.y0, g);
-          const [za, zb] = grow(b.zCenter - b.zSize / 2, b.zCenter + b.zSize / 2, g);
-          keeps.push({ u0: ua, u1: ub, z0: za, z1: zb });
-        }
-      } else if (f === 'top' && p.sensorRelief) {
+      // every opening on this face, grown by the margin (u runs up the sides, rightward along the bottom)
+      const keeps = openings.filter((o) => o.face === f).map(({ keep: k }) => {
+        const [ua, ub] = f === 'bottom' ? grow(k.a - W / 2, k.b - W / 2, pm) : grow(H / 2 - k.b, H / 2 - k.a, pm);
+        const [za, zb] = grow(k.z0, k.z1, pm);
+        return { u0: ua, u1: ub, z0: za, z1: zb };
+      });
+      if (f === 'top' && p.sensorRelief) {
         for (const k of d.frontKeepouts) {
           const dz = Math.max(0, z1 - (D - 0.05));
           const g = Math.tan(((k.coneDeg / 2) * Math.PI) / 180) * dz;
@@ -1192,19 +1211,6 @@ export function buildModel(wasm, params) {
             const kx = k.xCenter - W / 2;
             const [ua, ub] = grow(kx - k.w / 2 - g, kx + k.w / 2 + g, pm);
             keeps.push({ u0: ua, u1: ub, z0: D - 0.1 - pm, z1: zTop + 2 });
-          }
-        }
-      } else if (f === 'bottom') {
-        for (const b of ph.bottom) {
-          if (isPort(b)) {
-            const g = PORT_MARGIN + pm;
-            const [ua, ub] = grow(b.xCenter - W / 2 - b.width / 2, b.xCenter - W / 2 + b.width / 2, g);
-            const [za, zb] = grow(b.zCenter - b.height / 2, b.zCenter + b.height / 2, g);
-            keeps.push({ u0: ua, u1: ub, z0: za, z1: zb });
-          } else {
-            const [ua, ub] = grow(b.x0 - W / 2 - GRILLE_X, b.x1 - W / 2 + GRILLE_X, pm);
-            const [za, zb] = grow(b.zCenter - b.height / 2 - GRILLE_Z, b.zCenter + b.height / 2 + GRILLE_Z, pm);
-            keeps.push({ u0: ua, u1: ub, z0: za, z1: zb });
           }
         }
       }
@@ -1362,7 +1368,7 @@ export function buildModel(wasm, params) {
 
   trash.delete(shifted);
   for (const o of trash) o.delete();
-  return { case: shifted, phone: ghost, phoneBody: bodyOut, params: p, dims: { ...d, covers, switchCut, keepoutCuts, patterns: patInfo, bumper: bumperInfo, portPillars: pillars, grille: grilleInfo, sensorReliefCut, sensorObstructed } };
+  return { case: shifted, phone: ghost, phoneBody: bodyOut, params: p, dims: { ...d, covers, patterns: patInfo, bumper: bumperInfo, portPillars: pillars, grille: grilleInfo, sensorReliefCut, sensorObstructed } };
 }
 
 // Binary STL from manifold meshes (getMesh()).

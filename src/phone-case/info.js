@@ -1,7 +1,7 @@
 // Environment-independent helpers shared by the browser app (main.js), the prompt and the Node CLI:
 // model info as plain JSON, parameter schema, STL export of a built model, and URL/config encoding.
 // No DOM, no WASM loading here.
-import { DEFAULTS, LIMITS, UNITS, ENUMS, BOOLS, PHONES, PHONE_IDS, BUTTON_STYLES, DENSITY, sanitize, normalizeModel, normalizeEnum, normalizeBool, derive, coverGeometry, mergeRanges, toSTL, isAlwaysOpen } from './geometry.js';
+import { DEFAULTS, LIMITS, UNITS, ENUMS, BOOLS, PHONES, PHONE_IDS, BUTTON_STYLES, DENSITY, sanitize, normalizeModel, normalizeEnum, normalizeBool, derive, coverGeometry, toSTL, isAlwaysOpen } from './geometry.js';
 
 export const NUMERIC_KEYS = Object.keys(LIMITS);
 export const ENUM_KEYS = Object.keys(ENUMS);
@@ -10,6 +10,7 @@ export { PHONES, PHONE_IDS, BUTTON_STYLES, ENUMS };
 const ALIASES = { lipHeight: 'lip', button: 'buttons', phone: 'model', bumperThickness: 'bumper', camera: 'protectCamera' };
 
 const r2 = (v) => Math.round(v * 100) / 100;
+const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 const grams = (cm3, rho) => Math.round(cm3 * rho * 10) / 10;
 
 export const DESCRIPTIONS = {
@@ -98,8 +99,9 @@ export function buildInfo(model, warnings = []) {
   }
   if (p.bumperStyle === 'hollow' && p.bumper > 0 && d.bumper.notes.length) warn.push(...d.bumper.notes);
   if (p.bumperStyle === 'hollow' && p.bumper === 0) warn.push('Hollow bumpers need a bumper thickness above 0: nothing was changed.');
-  if (d.switchCut?.clamped) warn.push(`Silent switch opening limited to ${r2(d.switchCut.along)} mm along the side and ${r2(d.switchCut.across)} mm across the thickness (asked ${r2(d.switchCut.requested)}): it stops 1 mm before the next button and keeps the back and the screen lip whole.`);
-  for (const k of d.keepoutCuts || []) if (k.clamped) warn.push(`${k.name === 'camera-control' ? 'Camera Control' : k.name} opening: Apple's keepout is ${k.requestedHeight} mm across the thickness; the opening stops 0.4 mm short of the back face and the glass (${k.height} mm) so the back and the screen lip run on unbroken.`);
+  const switches = d.openings.filter((o) => o.kind === 'switch'), keepouts = d.openings.filter((o) => o.kind === 'keepout');
+  for (const o of switches) if (o.clamped) warn.push(`${cap(o.label)} opening limited to ${r2(o.along)} mm along the side and ${r2(o.across)} mm across the thickness (asked ${r2(o.requested)}): it stops 1 mm before the next button and keeps the back and the screen lip whole.`);
+  for (const o of keepouts) if (o.clamped) warn.push(`${cap(o.label)} opening: Apple's keepout is ${o.requestedHeight} mm across the thickness; the opening stops 0.4 mm short of the back face and the glass (${o.height} mm) so the back and the screen lip run on unbroken.`);
   if (d.plateau?.open) warn.push(`The camera plateau (${d.plateau.height} mm) is thicker than the back (${r2(d.back)} mm): the case is open over the whole plateau, only its sides are covered. Turn on protectCamera to cover it.`);
   else if (d.plateau && d.plateau.skin < 0.6) warn.push(`Only ${d.plateau.skin} mm of back is left over the camera plateau pocket: use a thicker back or turn on protectCamera.`);
   warn.push(...(d.portPillars?.notes || []));
@@ -115,15 +117,15 @@ export function buildInfo(model, warnings = []) {
     buttons: p.buttons === 'cover'
       ? { style: 'cover', cutouts: ph.buttons.filter(isAlwaysOpen).map((b) => b.name), covered: ph.buttons.filter((b) => !isAlwaysOpen(b)).map((b) => b.name), gapOverButton: Math.min(...(d.covers || []).map((c) => c.gap)), coverThickness: Math.min(...(d.covers || []).map((c) => r2(c.thickness))) }
       : { style: 'cutout', cutouts: ph.buttons.map((b) => b.name), covered: [] },
-    keepouts: (d.keepoutCuts || []).map((k) => ({ name: k.name, length: k.length, height: k.height, cornerRadius: k.r, flareDeg: k.flareDeg, limited: k.clamped })),
+    keepouts: keepouts.map((o) => ({ name: o.name, length: o.length, height: o.height, cornerRadius: o.r, flareDeg: o.flareDeg, limited: o.clamped })),
     plateau: d.plateau ? { height: d.plateau.height, fromTop: d.plateau.bottom, backLeftOver: Math.max(0, d.plateau.skin), open: d.plateau.open } : null,
-    switch: d.switchCut ? { margin: p.switchMargin, alongSide: d.switchCut.along, acrossThickness: d.switchCut.across, length: d.switchCut.length, height: d.switchCut.height, limited: d.switchCut.clamped } : null,
+    switch: switches.length ? { margin: p.switchMargin, alongSide: switches[0].along, acrossThickness: switches[0].across, length: switches[0].length, height: switches[0].height, limited: switches[0].clamped } : null,
     bottom: ph.bottom.map((b) => b.name),
     grille: d.grille ? { style: d.grille.style, rows: d.grille.rows } : null,
     portPosts: d.portPillars && d.portPillars.width > 0
       ? { width: d.portPillars.width, clearanceToPort: p.portClearance, roomForPlug: d.portPillars.gapBetween }
       : null,
-    mergedGroups: ['left', 'right'].map((side) => mergeRanges(ph.buttons.filter((b) => b.side === side), p.buttonMargin).filter((g) => g.names.length > 1).map((g) => g.names)).flat(),
+    mergedGroups: d.openings.filter((o) => o.names?.length > 1).map((o) => o.names),
   };
   return {
     model: p.model,

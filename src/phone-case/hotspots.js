@@ -1,5 +1,7 @@
 // Dots on the 3D model: where they are, which settings they open and from where to look at them.
 // Pure data (no DOM, no three.js). Model frame: X right, Y up, Z towards the screen, bed at z = 0.
+import { featureLabel } from './phones.js';
+
 export function hotspots(d) {
   const { W, H, D, sideOut: so, zShift: zs } = d, p = d.p, cam = d.ph.camera;
   const mid = zs + D / 2, out = so + (p.bumper || 0);
@@ -11,7 +13,7 @@ export function hotspots(d) {
   }
   for (const b of d.ph.buttons) {
     const sx = b.side === 'left' ? -1 : 1;
-    list.push({ group: 'Side buttons', label: `Side button: ${b.name.replace(/-/g, ' ')}`, at: [sx * (W / 2 + so), H / 2 - (b.y0 + b.y1) / 2, zs + b.zCenter], n: [sx, 0, 0], eye: [sx, -0.25, 0.45], dist: 75 });
+    list.push({ group: 'Side buttons', label: `Side button: ${featureLabel(b)}`, at: [sx * (W / 2 + so), H / 2 - (b.y0 + b.y1) / 2, zs + b.zCenter], n: [sx, 0, 0], eye: [sx, -0.25, 0.45], dist: 75 });
   }
   const port = d.ph.bottom.find((b) => b.port);
   if (port) list.push({ group: 'Bottom opening', label: 'Bottom opening', at: [port.xCenter - W / 2, -H / 2 - so, zs + port.zCenter], n: [0, -1, 0], eye: [0.15, -1, 0.35], dist: 70 });
