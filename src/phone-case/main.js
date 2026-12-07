@@ -96,8 +96,8 @@ const GROUPS = [
   },
   {
     title: 'Camera Control',
-    items: [['controlMargin', 'Extra room past Apple\'s keepout']],
-    hint: 'A touch and pressure sensor, not a button: Apple asks for a keepout free of case material (25 x 8.4 mm at the phone, ends opening outward at 55°), so it is always cut open, whatever the buttons mode. Add room here to reach it more easily with a thumb; across the thickness it stops 0.4 mm inside the back and the screen lip, and along the side 1 mm before the next button.',
+    items: [{ radio: 'controlOpening', label: 'Opening', options: [['window', 'With print posts'], ['bridge', 'Plain bridge'], ['notch', 'Open to the screen']] }, ['controlPosts', 'Print posts (cut away after)'], ['controlMargin', 'Extra room past Apple\'s keepout']],
+    hint: 'A touch and pressure sensor, not a button: Apple asks for a keepout free of case material (25 x 8.4 mm at the phone, ends opening outward at 55°), so it is always cut open, whatever the buttons mode. With print posts: a closed window, the back and the screen hook run on over it; its top is a 25 mm bridge that TPU cannot print in the air, so thin posts hold it up while printing: snip them off flush afterwards. Plain bridge: the same window with nothing under its top (slicer supports, or a rigid material). Open to the screen: the opening runs out through the screen edge, nothing to bridge, but the hook stops there. Extra room makes it easier to reach with a thumb; it stops 0.4 mm inside the back, and along the side 1 mm before the next button.',
   },
   {
     title: 'Bottom opening',
@@ -246,7 +246,7 @@ function buildPanel() {
       }
       const [key, label] = item;
       const [min, max, step] = LIMITS[key];
-      const unitText = UNITS[key] === 'deg' ? '°' : 'mm';
+      const unitText = UNITS[key] === 'deg' ? '°' : UNITS[key] === 'count' ? '' : 'mm';
       const f = document.createElement('div');
       f.className = 'field';
       f.dataset.key = key;
@@ -291,6 +291,7 @@ function refreshPanel() {
   off('buttonGap', params.buttons !== 'cover'); off('buttonMargin', params.buttons === 'cover');
   off('bumperAngle', !params.bumper); off('bumperStyle', !params.bumper); off('bumperEdge', !params.bumper);
   off('bumperEdgeAngle', !params.bumper || params.bumperEdge !== 'sharp');
+  off('controlPosts', params.controlOpening !== 'window');
   off('bumperShell', !params.bumper || params.bumperStyle !== 'hollow');
   const art = params.backArt === 'none';
   const noText = !params.artText && !params.artText2;

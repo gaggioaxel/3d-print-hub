@@ -202,6 +202,9 @@
     "keepouts": [
       {
         "name": "camera-control",
+        "style": "window",
+        "printPosts": 3,
+        "postSpan": 5.65,
         "margin": 0,
         "length": 25,
         "height": 7.95,
@@ -256,10 +259,10 @@
   },
   "parts": {
     "case": {
-      "volumeCm3": 17.04,
+      "volumeCm3": 17.06,
       "grams": {
         "tpu": 20.6,
-        "pla": 21.1
+        "pla": 21.2
       }
     },
     "ring": {
@@ -306,6 +309,7 @@
     "switchMargin": 0.2,
     "controlMargin": 0,
     "portPillars": 3,
+    "controlPosts": 3,
     "portClearance": 2,
     "bumper": 1.5,
     "bumperAngle": 35,
@@ -329,6 +333,7 @@
     "bumperStyle": "hollow",
     "bumperEdge": "smooth",
     "grille": "holes",
+    "controlOpening": "window",
     "backArt": "eyesweb",
     "backPattern": "none",
     "backPatternMode": "through",
@@ -343,6 +348,7 @@
   "warnings": [
     "Lip height raised from 1.2 to 1.62 mm: the sloped underside of the hook needs that much room.",
     "Front sensor relief interrupts the top screen hook over the notch/sensors to keep Apple's front keep-out cones clear.",
+    "Camera Control window: 3 thin posts hold its top up while printing (spans of 5.65 mm); cut them away flush after printing.",
     "Camera Control opening: Apple's keepout is 8.4 mm across the thickness; the opening stops 0.4 mm short of the back face and the glass (7.95 mm) so the back and the screen lip run on unbroken."
   ],
   "url": "https://gaggioaxel.github.io/3d-print-hub/phone-case/?model=iphone-17-pro-max&wall=1&back=1.2&cameraRecess=1&buttonMargin=1.2&buttonGap=0&switchMargin=0.2&bumper=1.5&bumperAngle=35&artWidth=50&artY=12&textGap=20&backArt=eyesweb&protectCamera=0&cameraRing=1&artText=InfoMus&artText2=Casa%20Paganini",

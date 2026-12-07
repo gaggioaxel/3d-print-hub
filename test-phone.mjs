@@ -191,6 +191,8 @@ const COMBOS = [
   ['wide margins', { buttonMargin: 1.5, cameraMargin: 2, buttons: 'cutout' }],
   ['big switch opening', { switchMargin: 2.5 }],
   ['camera control room', { controlMargin: 3 }],
+  ['camera control notch', { controlOpening: 'notch', controlMargin: 1 }],
+  ['camera control plain bridge', { controlOpening: 'bridge' }],
   ['max switch opening, cutouts', { switchMargin: 4, buttons: 'cutout', buttonMargin: 1.5 }],
 ];
 
@@ -569,7 +571,10 @@ function check(name, params) {
       const pOut = [sm.p[0] - (ref.inset + d.lipOverlap + 0.05) * sm.n[0], sm.p[1] - (ref.inset + d.lipOverlap + 0.05) * sm.n[1]];
       const pGlass = [sm.p[0] - (ref.inset + 0.05) * sm.n[0], sm.p[1] - (ref.inset + 0.05) * sm.n[1]];
       const inSensor = p.sensorRelief && (inAnyFrontKeepout(pIn, ref.frontKeepouts, ref.W, ref.H, dzTop) || inAnyFrontKeepout(sm.p, ref.frontKeepouts, ref.W, ref.H, dzTop));
-      if (!inSensor) {
+      // the Camera Control notch runs out through the screen edge: no hook there (checked with the openings)
+      const inNotch = d.openings.some((o) => o.notch && Math.sign(sm.p[0]) === (o.face === 'left' ? -1 : 1) && Math.abs(sm.p[0]) > ref.W / 4
+        && sm.p[1] > ref.H / 2 - o.b - 2.5 && sm.p[1] < ref.H / 2 - o.a + 2.5);
+      if (!inSensor && !inNotch) {
         checked++;
         if (!pointInPolys(hookSlice, pIn)) missHook++;
       }
@@ -718,7 +723,7 @@ function check(name, params) {
       if (gapTop - b.protrusion > 0.04) { const [ga, gb] = ex(b.protrusion + 0.01, gapTop - 0.02); ok(probe(model, box(ga, gb, y0 + sh, y1 - sh, z0 + sh, z1 - sh)) < 0.01, `${tag}: no air left over ${b.name}`); }
       const [sa, sb] = ex(gapTop + 0.03, gapTop + 0.25), slab = (y1 - y0 - 2 * sh) * (z1 - z0 - 2 * sh) * 0.22;
       ok(probe(model, box(sa, sb, y0 + sh, y1 - sh, z0 + sh, z1 - sh)) > 0.98 * slab, `${tag}: cover over ${b.name} is not resting on it (air deeper than ${p.buttonGap} mm)`);
-    } else {
+    } else if (!d.openings.some((o) => o.kind === 'keepout' && o.name === b.name && o.posts.length)) { // print posts: checked with the keepouts
       ok(through < 0.01, `${tag}: button ${b.name} cutout is not open (${through.toFixed(2)} mm3)`);
     }
   }
@@ -757,13 +762,34 @@ function check(name, params) {
     const k = d.openings.find((q) => q.kind === 'keepout' && q.name === b.name), sgn = b.side === 'left' ? -1 : 1, yc = (b.y0 + b.y1) / 2;
     // controlMargin grows it all round (no neighbour within reach on the 17 Pro Max: the side button ends 39 mm before)
     const m = p.controlMargin || 0;
-    const expZ0 = Math.max(b.zCenter - b.keepout.height / 2 - m, 0.4), expZ1 = Math.min(b.zCenter + b.keepout.height / 2 + m, D - 0.4);
+    const expZ0 = Math.max(b.zCenter - b.keepout.height / 2 - m, 0.4), expZ1 = p.controlOpening !== 'notch' ? Math.min(b.zCenter + b.keepout.height / 2 + m, D - 0.4) : d.zTop; // notch: open through the screen edge
     ok(k && Math.abs(k.y0 - (yc - b.keepout.length / 2 - m)) < 1e-9 && Math.abs(k.y1 - (yc + b.keepout.length / 2 + m)) < 1e-9 && Math.abs(k.z0 - expZ0) < 1e-9 && Math.abs(k.z1 - expZ1) < 1e-9, `${tag}: ${b.name} keepout extent`);
     if (!k) continue;
     const edge = sgn * W / 2, reach = d.sideOut + p.bumper + 0.5, rr = Math.min(k.r, (k.z1 - k.z0) / 2) + 0.05;
     const [xa, xb] = sgn < 0 ? [edge - reach, edge + 0.1] : [edge - 0.1, edge + reach];
-    ok(probe(model, box(xa, xb, H / 2 - k.y1 + rr, H / 2 - k.y0 - rr, zs + k.z0 + 0.05, zs + k.z1 - 0.05)) < 0.01, `${tag}: ${b.name} keepout blocked`);
-    ok(probe(model, box(xa, xb, H / 2 - k.y1 + 0.05, H / 2 - k.y0 - 0.05, zs + (k.z0 + k.z1) / 2 - 0.2, zs + (k.z0 + k.z1) / 2 + 0.2)) < 0.01, `${tag}: ${b.name} keepout shorter than ${b.keepout.length}`);
+    // open between the print posts of a closed window (all of it without posts); the posts stand across the wall
+    const gaps = [], posts = k.posts || [];
+    let ga = k.y0;
+    for (const [pa, pb] of posts) { gaps.push([ga, pa]); ga = pb; }
+    gaps.push([ga, k.y1]);
+    ok(posts.length === (p.controlOpening === 'window' ? Math.round(p.controlPosts) : 0), `${tag}: ${b.name} ${posts.length} print posts`);
+    if (posts.length) ok(Math.abs(Math.max(...gaps.map(([a, c]) => c - a)) - k.span) < 0.01 && (k.span <= 8 || p.controlPosts < 3), `${tag}: ${b.name} spans up to ${k.span} mm between posts`);
+    gaps.forEach(([ga2, gb], i) => {
+      const ea = i === 0 ? rr : 0.05, eb = i === gaps.length - 1 ? rr : 0.05;
+      ok(probe(model, box(xa, xb, H / 2 - gb + eb, H / 2 - ga2 - ea, zs + k.z0 + 0.05, zs + k.z1 - 0.05)) < 0.01, `${tag}: ${b.name} keepout blocked (span ${i + 1})`);
+    });
+    for (const [pa, pb] of posts) {
+      const [wa, wb] = sgn < 0 ? [-W / 2 - d.sideOut + 0.1, -W / 2 - d.c - 0.1] : [W / 2 + d.c + 0.1, W / 2 + d.sideOut - 0.1];
+      const vol = probe(model, box(wa, wb, H / 2 - pb + 0.1, H / 2 - pa - 0.1, zs + k.z0 + 0.1, zs + k.z1 - 0.1));
+      ok(vol > 0.9 * (wb - wa) * (pb - pa - 0.2) * (k.z1 - k.z0 - 0.2), `${tag}: ${b.name} print post at ${pa.toFixed(1)} is solid (${vol.toFixed(2)} mm3)`);
+    }
+    const end0 = posts.length ? posts[0][0] : k.y1, end1 = posts.length ? posts[posts.length - 1][1] : k.y0;
+    ok(probe(model, box(xa, xb, H / 2 - end0 + 0.05, H / 2 - k.y0 - 0.05, zs + (k.z0 + k.z1) / 2 - 0.2, zs + (k.z0 + k.z1) / 2 + 0.2)) < 0.01
+      && probe(model, box(xa, xb, H / 2 - k.y1 + 0.05, H / 2 - end1 - 0.05, zs + (k.z0 + k.z1) / 2 - 0.2, zs + (k.z0 + k.z1) / 2 + 0.2)) < 0.01, `${tag}: ${b.name} keepout shorter than ${b.keepout.length}`);
+    if (k.notch) { // nothing bridges it: the hook over the glass is gone along the notch too
+      const [ha, hb] = sgn < 0 ? [edge - 0.1, edge + (p.lipOverlap || 0) + 0.3] : [edge - (p.lipOverlap || 0) - 0.3, edge + 0.1];
+      ok(probe(model, box(ha, hb, H / 2 - k.y1 + 0.05, H / 2 - k.y0 - 0.05, zs + D + 0.05, zs + d.zTop + 0.5)) < 0.01, `${tag}: ${b.name} notch bridged by the hook`);
+    }
   }
 
   // Click zones (hotspots.js): one per side control, in its own settings group, on its face and covering the control

@@ -36,6 +36,8 @@ export const DEFAULTS = {
   buttonGap: 0.1, // covers: air between the top of the button and the inside of the cover (near zero = direct press)
   switchMargin: 0.5, // ring/silent switch: how far its opening extends past the switch, along the side and across the thickness
   controlMargin: 0, // Camera Control: extra room past Apple's keepout, along the side and across the thickness
+  controlOpening: 'window', // Camera Control: 'window' = closed, with print posts under its top | 'bridge' = closed, plain bridge (no posts) | 'notch' = open through the screen edge
+  controlPosts: 3, // Camera Control window: thin posts holding up its top while printing (TPU cannot bridge 25 mm), cut away afterwards
   portPillars: 3, // width of the two posts that close the bottom opening either side of the port (0 = open slot)
   portClearance: 2, // free room between the port opening and each post, for cable plugs
   grille: 'holes', // speaker / mic: 'holes' = one arched opening per hole, posts in between (no long bridge to sag) | 'slot'
@@ -84,6 +86,7 @@ export const LIMITS = {
   switchMargin: [0.2, 4, 0.1],
   controlMargin: [0, 4, 0.1],
   portPillars: [0, 3, 0.1],
+  controlPosts: [1, 6, 1],
   portClearance: [0.5, 3, 0.1],
   bumper: [0, 6, 0.1],
   bumperAngle: [5, 90, 5],
@@ -105,17 +108,19 @@ export const LIMITS = {
   sidePatternSpacing: [1.2, 8, 0.1],
 };
 
-export const UNITS = { hookAngle: 'deg', bumperAngle: 'deg', bumperEdgeAngle: 'deg', artRotate: 'deg' };
+export const UNITS = { hookAngle: 'deg', bumperAngle: 'deg', bumperEdgeAngle: 'deg', artRotate: 'deg', controlPosts: 'count' };
 export const BUTTON_STYLES = ['cutout', 'cover'];
 export const BUMPER_STYLES = ['solid', 'hollow'];
 export const BUMPER_EDGES = ['smooth', 'sharp'];
 export const GRILLE_STYLES = ['holes', 'slot'];
+export const CONTROL_OPENINGS = ['window', 'bridge', 'notch'];
 // Enum params: key -> allowed values (first = canonical). Aliases are matched in normalizeEnum.
 export const ENUMS = {
   buttons: BUTTON_STYLES,
   bumperStyle: BUMPER_STYLES,
   bumperEdge: BUMPER_EDGES,
   grille: GRILLE_STYLES,
+  controlOpening: CONTROL_OPENINGS,
   backArt: ['none', ...Object.keys(ARTWORKS)],
   backPattern: BACK_PATTERNS,
   backPatternMode: PATTERN_MODES,
@@ -153,6 +158,8 @@ const COVER_MIN = 0.5; // thinnest wall left over a covered button
 const COVER_POCKET = 0.3; // pocket margin around a covered button (along it and across the thickness)
 const BUMP = 0.5; // height of the button bump on a cover
 const MIN_WEB = 1.0; // minimum material between adjacent openings (closer ones are merged)
+const CONTROL_POST = 0.8; // width of the Camera Control window's print posts (two TPU lines)
+const NOTCH_MOUTH = 0.8; // Camera Control notch: 45° chamfer where it meets the screen edge
 const SWITCH_Z_KEEP = 0.4; // the switch opening stays this far above the back face and below the glass
 const TEXT_LEAD = 1.7; // engraved text: baseline to baseline of the two lines, in letter heights (room for descenders)
 const ART_LINE = 0.7, ART_HATCH = 1.0, ART_RIB = 0.8; // engraved artwork: groove width, material between contour and hatching
@@ -330,6 +337,7 @@ export function normalizeButtons(v) {
 }
 const ENUM_ALIASES = {
   grille: { hole: 'holes', round: 'holes', dots: 'holes', bridged: 'holes', slots: 'slot', open: 'slot', long: 'slot' },
+  controlOpening: { open: 'notch', slot: 'notch', u: 'notch', posts: 'window', closed: 'window', plain: 'bridge', bridged: 'bridge', original: 'bridge', hole: 'bridge' },
   bumperStyle: { soft: 'hollow', air: 'hollow', filled: 'solid', full: 'solid' },
   bumperEdge: { square: 'sharp', step: 'sharp', hard: 'sharp', round: 'smooth', rounded: 'smooth', taper: 'smooth', tapered: 'smooth' },
   backPattern: { off: 'none', hexagon: 'hex', hexagons: 'hex', honeycomb: 'hex', circle: 'circles', dots: 'circles', diamond: 'diamonds', square: 'squares', triangle: 'triangles', line: 'lines', stripes: 'lines', wave: 'waves' },
@@ -581,7 +589,10 @@ function switchOpening(d, p, sw) {
 // along the side its ends open outward at keepout.flareDeg from the surface. controlMargin grows it all round
 // (never smaller than the keepout): along the side it stops MIN_WEB short of the next button opening, across the
 // thickness it stays SWITCH_Z_KEEP above the back face and below the glass (like the switch), so the back and the
-// lip run on.
+// lip run on. Its top is then a 25 mm bridge, which TPU cannot print in the air: controlPosts thin posts across the
+// window hold it up (spans of a few mm) and are cut away after printing; 'bridge' leaves the plain bridge (supports in
+// the slicer, or a rigid material). controlOpening 'notch' instead runs it out
+// through the screen edge, hook included: no bridge at all, no posts.
 function keepoutOpening(d, p, b) {
   const k = b.keepout, yc = (b.y0 + b.y1) / 2, m = p.controlMargin || 0;
   let roomBefore = -Infinity, roomAfter = Infinity;
@@ -593,13 +604,23 @@ function keepoutOpening(d, p, b) {
   }
   const k0 = yc - k.length / 2, k1 = yc + k.length / 2;
   const y0 = Math.min(k0, Math.max(k0 - m, roomBefore)), y1 = Math.max(k1, Math.min(k1 + m, roomAfter));
-  const z0 = Math.max(b.zCenter - k.height / 2 - m, SWITCH_Z_KEEP), z1 = Math.min(b.zCenter + k.height / 2 + m, d.D - SWITCH_Z_KEEP);
+  const notch = p.controlOpening === 'notch';
+  const z0 = Math.max(b.zCenter - k.height / 2 - m, SWITCH_Z_KEEP), z1 = notch ? d.zTop : Math.min(b.zCenter + k.height / 2 + m, d.D - SWITCH_Z_KEEP);
   const flare = 1 / Math.tan((k.flareDeg * Math.PI) / 180); // growth of each end per mm away from the phone's side
+  const r = notch ? Math.min(k.r + m, (y1 - y0) / 2 - 0.01) : Math.min(k.r + m, (z1 - z0) / 2 - 0.01);
   return {
-    name: b.name, side: b.side, y0, y1, z0, z1, r: Math.min(k.r + m, (z1 - z0) / 2 - 0.01), flareDeg: k.flareDeg, flare, margin: m,
+    name: b.name, side: b.side, y0, y1, z0, z1, r, flareDeg: k.flareDeg, flare, margin: m, notch, ...windowPosts(y0, y1, p.controlOpening === 'window' ? Math.round(p.controlPosts) : 0),
     length: round2(y1 - y0), height: round2(z1 - z0), requestedLength: round2(k.length + 2 * m), requestedHeight: round2(k.height + 2 * m),
-    clamped: z1 - z0 < k.height + 2 * m - 1e-9 || y1 - y0 < k.length + 2 * m - 1e-9,
+    clamped: (notch ? 0 : z1 - z0 < k.height + 2 * m - 1e-9) || y1 - y0 < k.length + 2 * m - 1e-9 || z0 > b.zCenter - k.height / 2 - m + 1e-9,
   };
+}
+
+// Print posts across a window from y0 to y1: n posts CONTROL_POST wide, evenly spaced, as [a, b] along the side, and
+// the longest span left between them (at the phone's side).
+function windowPosts(y0, y1, n) {
+  const span = (y1 - y0 - n * CONTROL_POST) / (n + 1);
+  const posts = Array.from({ length: n }, (_, i) => { const a = y0 + (i + 1) * span + i * CONTROL_POST; return [a, a + CONTROL_POST]; });
+  return { posts, span: round2(span) };
 }
 
 // Groups the buttons of one side: ranges closer than MIN_WEB (after margins) are merged into one.
@@ -1175,7 +1196,27 @@ export function buildModel(wasm, params) {
     if (o.kind === 'keepout') {
       // flared ends: exactly o.length long at the phone's side (x = W/2), longer outward
       const at = (t, t2) => { const L = len + 2 * t * o.flare, [xa, xb] = xr(t, t2); return prismX(yc, zc, L, zs, Math.min(o.r + Math.max(t, 0) * o.flare, L / 2, zs / 2), xa, xb); };
-      cuts.push(T(Manifold.hull([at(-0.3, -0.29), at(thru - 0.01, thru)])));
+      if (o.notch) {
+        // open through the screen edge: the flared slot runs up past the top, the hook over the glass goes too, and
+        // the mouth gets a 45° chamfer (wider upward: nothing overhangs)
+        const top = zTop + 2 + o.r + thru * o.flare, hN = top - o.z0; // high enough that its rounded top corners are clear of the case
+        const atN = (t, t2, grow, za, zb) => { const L = len + 2 * t * o.flare + 2 * grow, [xa, xb] = xr(t, t2); return prismX(yc, (za + zb) / 2, L, zb - za, Math.min(o.r + Math.max(t, 0) * o.flare + grow, L / 2, (zb - za) / 2), xa, xb); };
+        cuts.push(T(Manifold.hull([atN(-0.3, -0.29, 0, o.z0, top), atN(thru - 0.01, thru, 0, o.z0, top)])));
+        const lo = zTop - NOTCH_MOUTH, hi = zTop + 1; // thin slabs (square corners): their hull is the 45° chamfer
+        cuts.push(T(Manifold.hull([atN(-0.3, -0.29, 0, lo, lo + 0.02), atN(thru - 0.01, thru, 0, lo, lo + 0.02), atN(-0.3, -0.29, hi - lo, hi, hi + 0.02), atN(thru - 0.01, thru, hi - lo, hi, hi + 0.02)])));
+        const [ma, mb] = xr(-4, 0); // and inward, over the glass
+        cuts.push(T(Manifold.hull([prismX(yc, lo + 0.01, len, 0.02, 0.005, ma, mb), prismX(yc, hi + 0.01, len + 2 * (hi - lo), 0.02, 0.005, ma, mb)])));
+        const [ia, ib] = xr(-4, 0); // the hook over the glass, inward of the phone's side
+        cuts.push(prismX(yc, (o.z0 + top) / 2, len, hN, Math.min(o.r, len / 2), ia, ib));
+      } else {
+        // closed window: the posts are left standing (cut away after printing)
+        let win = T(Manifold.hull([at(-0.3, -0.29), at(thru - 0.01, thru)]));
+        if (o.posts.length) {
+          const [pa, pb] = xr(-0.5, thru + 0.5);
+          win = T(win.subtract(T(Manifold.union(o.posts.map(([a, b2]) => prismX(H / 2 - (a + b2) / 2, zc, b2 - a, zs + 2, 0.01, pa, pb))))));
+        }
+        cuts.push(win);
+      }
     } else if (o.kind === 'switch' || o.kind === 'cutout') {
       const [xa, xb] = xr(-0.3, thru);
       cuts.push(prismX(yc, zc, len, zs, slotR, xa, xb));

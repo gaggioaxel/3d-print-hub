@@ -47,13 +47,15 @@ model info as JSON on stdout (with the shareable "url").
 
 Options:
   --model ID          ${PHONE_IDS.join(' | ')} (default iphone-12-mini)
-  --wall --back --clearance --lip --topRound --cameraMargin --cameraRecess --buttonGap --buttonMargin --switchMargin --controlMargin --portPillars --portClearance --bumper --bumperAngle --bumperEdgeAngle --bumperShell --backPatternDepth --backPatternSize --backPatternWeb --patternMargin --sidePatternDepth --sidePatternSize --sidePatternSpacing N   (mm; bumperAngle in degrees)
+  --wall --back --clearance --lip --topRound --cameraMargin --cameraRecess --buttonGap --buttonMargin --switchMargin --controlMargin --controlPosts --portPillars --portClearance --bumper --bumperAngle --bumperEdgeAngle --bumperShell --backPatternDepth --backPatternSize --backPatternWeb --patternMargin --sidePatternDepth --sidePatternSize --sidePatternSpacing N   (mm; bumperAngle in degrees)
   --protectCamera 1|0       thicken the flat back so the camera sits below the back face (default 1)
   --bumperStyle solid|hollow   hollow = closed air pocket in the bumpers (TPU)
   --bumperEdge smooth|sharp    bumper ends: long taper, or a short shoulder (--bumperEdgeAngle 30..90 degrees to the wall)
   --backPattern none|hex|circles|diamonds|squares|triangles|lines|waves  --backPatternMode through|relief
   --sidePattern none|ribs|slots|dots|chevrons|waves  --sidePatternMode through|relief
   --buttons cover|cutout    side buttons: wall resting on them with a bump, pressed through (TPU, default), or open slots
+  --controlOpening window|bridge|notch   Camera Control: closed window with --controlPosts N thin print posts under its top, cut away after (default),
+                      closed window with a plain bridge (slicer supports), or open through the screen edge
   --grille holes|slot      speaker / mic: one arched opening per hole (no sagging bridge, default) or one long slot
   --backArt none|portrait|dog|griffin|eyesweb  engraved picture (--artWidth, --artRotate any angle, --artX / --artY to move it)
   --artText TEXT          a line of text engraved under the picture, as typed (--textSize, --textGap)

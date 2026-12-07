@@ -34,6 +34,8 @@ export const DESCRIPTIONS = {
   buttons: "Side buttons: 'cover' (the case wall rests just above volume and side buttons, buttonGap of air, with a bump to find them; pressed through, for TPU; the silent switch and Camera Control are always cut out) or 'cutout' (open slots; the buttons stay recessed in the wall)",
   buttonMargin: 'Margin of the cutouts around each button',
   controlMargin: 'Camera Control opening (always cut, whatever the buttons mode): extra room past Apple\'s keepout, along the side and across the thickness; larger = easier to reach with a thumb. Stops 1 mm before the next button opening and 0.4 mm inside the back face and the glass (the info JSON says when it was limited)',
+  controlOpening: "Camera Control opening: 'window' (closed, the back and the screen hook run on over it; its 25 mm top is held up while printing by controlPosts thin posts, cut away afterwards), 'bridge' (closed, a plain 25 mm bridge with nothing under it: print it with slicer supports in TPU, or in a rigid material) or 'notch' (open through the screen edge, the hook stops over it: nothing to bridge)",
+  controlPosts: "Camera Control window (controlOpening 'window'): thin posts (0.8 mm) across it that hold its top up while printing, since TPU cannot bridge 25 mm; cut them away flush after printing. More posts = shorter spans",
   switchMargin: 'Ring/silent switch opening (always cut, also with button covers): how far it reaches past the switch along the side and across the thickness; larger = easier to flip with a fingertip. Clamped 1 mm short of the next button opening and 0.4 mm inside the back face and the glass plane',
   buttonGap: 'Covers: air between the top of each button and the inside of the cover (0 = touching; near zero so a press reaches the button straight away)',
   portPillars: 'Posts beside the port: width of the two posts that close the bottom opening on each side of the Lightning / USB-C port, tying the back to the lip (they may cover the two screws; narrowed automatically to stay clear of the microphone / speaker holes; 0 = open slot)',
@@ -116,7 +118,15 @@ export function buildInfo(model, warnings = []) {
   if (p.bumperStyle === 'hollow' && p.bumper === 0) warn.push('Hollow bumpers need a bumper thickness above 0: nothing was changed.');
   const switches = d.openings.filter((o) => o.kind === 'switch'), keepouts = d.openings.filter((o) => o.kind === 'keepout');
   for (const o of switches) if (o.clamped) warn.push(`${cap(o.label)} opening limited to ${r2(o.along)} mm along the side and ${r2(o.across)} mm across the thickness (asked ${r2(o.requested)}): it stops 1 mm before the next button and keeps the back and the screen lip whole.`);
-  for (const o of keepouts) if (o.clamped) warn.push(`${cap(o.label)} opening: Apple's keepout is ${o.requestedHeight} mm across the thickness; the opening stops 0.4 mm short of the back face and the glass (${o.height} mm) so the back and the screen lip run on unbroken.`);
+  for (const o of keepouts) {
+    if (o.notch) warn.push(`${cap(o.label)} opening is a notch open through the screen edge, so it prints without supports; the screen hook stops for ${o.length} mm there${o.clamped ? ', and the opening stays 0.4 mm above the back face' : ''}.`);
+    else {
+      warn.push(o.posts.length
+        ? `${cap(o.label)} window: ${o.posts.length} thin posts hold its top up while printing (spans of ${o.span} mm); cut them away flush after printing.`
+        : `${cap(o.label)} window: its top is a plain ${o.length} mm bridge; in TPU print it with supports (or choose the window with print posts).`);
+      if (o.clamped) warn.push(`${cap(o.label)} opening: Apple's keepout is ${o.requestedHeight} mm across the thickness; the opening stops 0.4 mm short of the back face and the glass (${o.height} mm) so the back and the screen lip run on unbroken.`);
+    }
+  }
   if (d.ringActive) { /* the ring covers what stands out */ } else if (d.plateau?.open) warn.push(`The camera plateau (${d.plateau.height} mm) is thicker than the back (${r2(d.back)} mm): the case is open over the whole plateau, only its sides are covered. Turn on protectCamera to cover it.`);
   else if (d.plateau && d.plateau.skin < 0.6) warn.push(`Only ${d.plateau.skin} mm of back is left over the camera plateau pocket: use a thicker back or turn on protectCamera.`);
   warn.push(...(d.portPillars?.notes || []));
@@ -132,7 +142,7 @@ export function buildInfo(model, warnings = []) {
     buttons: p.buttons === 'cover'
       ? { style: 'cover', cutouts: ph.buttons.filter(isAlwaysOpen).map((b) => b.name), covered: ph.buttons.filter((b) => !isAlwaysOpen(b)).map((b) => b.name), gapOverButton: Math.min(...(d.covers || []).map((c) => c.gap)), coverThickness: Math.min(...(d.covers || []).map((c) => r2(c.thickness))) }
       : { style: 'cutout', cutouts: ph.buttons.map((b) => b.name), covered: [] },
-    keepouts: keepouts.map((o) => ({ name: o.name, margin: o.margin, length: o.length, height: o.height, cornerRadius: r2(o.r), flareDeg: o.flareDeg, limited: o.clamped })),
+    keepouts: keepouts.map((o) => ({ name: o.name, style: o.notch ? 'notch' : o.posts.length ? 'window' : 'bridge', printPosts: o.posts.length, postSpan: o.posts.length ? o.span : null, margin: o.margin, length: o.length, height: o.height, cornerRadius: r2(o.r), flareDeg: o.flareDeg, limited: o.clamped })),
     plateau: d.plateau ? { height: d.plateau.height, fromTop: d.plateau.bottom, backLeftOver: Math.max(0, d.plateau.skin), open: d.plateau.open } : null,
     switch: switches.length ? { margin: p.switchMargin, alongSide: switches[0].along, acrossThickness: switches[0].across, length: switches[0].length, height: switches[0].height, limited: switches[0].clamped } : null,
     bottom: ph.bottom.map((b) => b.name),

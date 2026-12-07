@@ -14,7 +14,7 @@ export function phoneParamLines() {
   const lines = [`- model: ${PHONE_IDS.join(' | ')}, default ${DEFAULTS.model}`];
   for (const k of NUMERIC_KEYS) {
     const n = s.numeric[k];
-    lines.push(`- ${k}: ${n.description}, ${n.unit === 'deg' ? 'degrees' : 'mm'}, ${n.min}..${n.max}, default ${n.default}`);
+    lines.push(`- ${k}: ${n.description}, ${n.unit === 'deg' ? 'degrees' : n.unit === 'count' ? 'count' : 'mm'}, ${n.min}..${n.max}, default ${n.default}`);
   }
   for (const k of BOOLS) lines.push(`- ${k}: ${s.boolean[k].description}; 1 or 0, default ${DEFAULTS[k] ? 1 : 0}`);
   lines.push(`- buttons: ${BUTTON_STYLES.join(' | ')}, default ${DEFAULTS.buttons} (cover = the case wall rests buttonGap mm above volume and side buttons, with a bump, and they are pressed through it, meant for TPU; cutout = open slots where the buttons stay recessed in the wall; the silent switch is always cut out)`);
