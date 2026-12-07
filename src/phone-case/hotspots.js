@@ -20,7 +20,7 @@ export function hotspots(d) {
   const back = { n: [0, 0, -1], eye: [0, 0.15, -1] };
   list.push({ group: 'Camera', label: 'Camera', at: [camX, camY, 0], ...back, dist: 110 });
   list.push({ group: 'Back pattern', label: 'Back pattern', at: [0, H * 0.06, 0], ...back, dist: 300 });
-  list.push({ group: 'Back picture (engraved)', label: 'Back picture', at: [0, -H * 0.22, 0], ...back, dist: 300 });
+  list.push({ group: 'Back picture and text (engraved)', label: 'Back picture', at: [0, -H * 0.22, 0], ...back, dist: 300 });
   list.push({ group: 'Side pattern', label: 'Side pattern', at: [W / 2 + so, -H * 0.22, mid], n: [1, 0, 0], eye: [1, -0.2, 0.35], dist: 150 });
   list.push({ group: 'Fit and walls', label: 'Fit and walls', at: [-W / 2 - so, -H * 0.22, mid], n: [-1, 0, 0], eye: [-1, -0.2, 0.6], dist: 120 });
   list.push({ group: 'Screen lip', label: 'Screen hook', at: [0, -H / 2 - so / 2, zs + d.zTop], n: [0, -0.4, 1], eye: [0.25, -0.9, 0.8], dist: 80 });

@@ -55,6 +55,8 @@ Options:
   --sidePattern none|ribs|slots|dots|chevrons|waves  --sidePatternMode through|relief
   --buttons cover|cutout    side buttons: wall resting on them with a bump, pressed through (TPU, default), or open slots
   --grille holes|slot      speaker / mic: one arched opening per hole (no sagging bridge, default) or one long slot
+  --backArt none|portrait|dog|griffin|eyesweb  engraved picture (--artWidth, --artRotate any angle, --artX / --artY to move it)
+  --artText TEXT          a line of text engraved under the picture (capitals; --textSize, --textGap)
   --config FILE|JSON  params as a JSON file path or inline JSON (CLI flags override it)
   --out DIR           output directory (default: current directory)
   --json              print only the info JSON, write no files

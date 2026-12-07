@@ -1,6 +1,6 @@
 // "Use with AI" prompt for the phone case page. Pure functions (no DOM, no WASM): built from the
 // live schema, limits, models and share-link code, so it never drifts from the app.
-import { DEFAULTS, LIMITS, PHONES, PHONE_IDS, BUTTON_STYLES, ENUMS, BOOLS } from './geometry.js';
+import { DEFAULTS, LIMITS, PHONES, PHONE_IDS, BUTTON_STYLES, ENUMS, BOOLS, TEXTS } from './geometry.js';
 import { buildShareUrl, buildSchema, NUMERIC_KEYS } from './info.js';
 
 export const SITE = 'https://gaggioaxel.github.io/3d-print-hub/';
@@ -20,6 +20,7 @@ export function phoneParamLines() {
   lines.push(`- buttons: ${BUTTON_STYLES.join(' | ')}, default ${DEFAULTS.buttons} (cover = the case wall rests buttonGap mm above volume and side buttons, with a bump, and they are pressed through it, meant for TPU; cutout = open slots where the buttons stay recessed in the wall; the silent switch is always cut out)`);
   lines.push(`- switchMargin: ${LIMITS.switchMargin[0]}..${LIMITS.switchMargin[1]} mm, default ${DEFAULTS.switchMargin}: how far the silent switch opening reaches past the switch (larger = easier to flip; stops 1 mm before the volume button)`);
   for (const k of Object.keys(ENUMS).filter((x) => x !== 'buttons')) lines.push(`- ${k}: ${ENUMS[k].join(' | ')}, default ${DEFAULTS[k]} (${s.enum[k].description})`);
+  for (const k of TEXTS) lines.push(`- ${k}: ${s.text[k].description} (URL-encode it, e.g. artText=GENOVA%202026)`);
   return lines;
 }
 

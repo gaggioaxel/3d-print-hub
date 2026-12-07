@@ -135,6 +135,9 @@ const COMBOS = [
   ['engraved griffin, widest', { backArt: 'griffin', artWidth: 70 }],
   ['engraved dog upright 72', { backArt: 'dog', artWidth: 72 }],
   ['engraved eyesweb', { backArt: 'eyesweb', artWidth: 50 }],
+  ['engraved eyesweb + text', { backArt: 'eyesweb', artWidth: 40, artText: 'EYESWEB 2026', textSize: 4 }],
+  ['engraved text only, big', { artText: 'GENOVA', textSize: 9 }],
+  ['engraved griffin turned 30, moved', { backArt: 'griffin', artWidth: 45, artRotate: 30, artX: 6, artY: -8 }],
   ['engraved dog lying, widest, shifted down (edge cut off)', { backArt: 'dog', artRotate: '0', artWidth: 75, artY: -10 }],
   ['engraved portrait turned 270', { backArt: 'portrait', artRotate: '270' }],
   ['hook no sensor relief', { lipOverlap: 0.8, sensorRelief: false }],
@@ -593,8 +596,8 @@ function check(name, params) {
   }
 
   // Engraved artwork: shallow grooves only, 0.6 mm of back left, every groove roof is a short bridge.
-  if (p.backArt !== 'none') {
-    const plain = buildModel(wasm, { ...params, backArt: 'none' });
+  if (p.backArt !== 'none' || p.artText) {
+    const plain = buildModel(wasm, { ...params, backArt: 'none', artText: '' });
     const at = (z) => { const q = plain.case.slice(z).subtract(cs.slice(z)); return q; };
     const depth = Math.min(p.artDepth, d.back - 0.6);
     // what is engraved is the picture the info reports (and not a speck of it)
@@ -1066,6 +1069,14 @@ console.log(`slowest build ${Math.round(worst)} ms`);
   ok(s.model === 'iphone-xr' && s.wall === hi('wall') && s.back === lo('back') && s.buttons === 'cover' && !('junk' in s), 'sanitize');
   const u = parseUrl('?model=iphone-xr&wall=1.8&back=9&lip=abc&buttons=cover&bogus=1&bumper=2', '');
   ok(u.params.model === 'iphone-xr' && u.params.wall === 1.8 && u.params.buttons === 'cover' && u.params.bumper === 2, 'parseUrl values');
+  // free rotation: any angle folded into -180..180, 'auto' / missing = the picture's own turn
+  ok(sanitize({ backArt: 'dog' }).artRotate === 90 && sanitize({ backArt: 'dog', artRotate: 'auto' }).artRotate === 90 && sanitize({ artRotate: 270 }).artRotate === -90 && sanitize({ artRotate: '-30' }).artRotate === -30 && sanitize({ artRotate: 'upright' }).artRotate === 90 && sanitize({}).artRotate === 0, 'artRotate any angle');
+  ok(parseUrl('?artRotate=auto&backArt=dog', '').ignored.length === 0 && buildShareUrl(sanitize({ backArt: 'dog' }), 'x/') === 'x/?model=iphone-12-mini&backArt=dog' && buildShareUrl(sanitize({ backArt: 'dog', artRotate: 15 }), 'x/').includes('artRotate=15'), 'artRotate in links');
+  // engraved text: capitals, accents dropped, only the font's characters, URL round trip
+  ok(sanitize({ artText: '  Genova è  bella~ ' }).artText === 'GENOVA E BELLA' && sanitize({}).artText === '' && sanitize({ artText: 'x'.repeat(50) }).artText.length === 32, 'artText normalised');
+  const tu = buildShareUrl(sanitize({ artText: 'EYESWEB 2026 & CO.' }), 'x/');
+  ok(tu.includes('artText=EYESWEB%202026%20%26%20CO.') && parseUrl(tu.slice(tu.indexOf('?')), '').params.artText === 'EYESWEB 2026 & CO.', 'artText in links');
+  ok(resolveConfig(sanitize({}), { params: { artText: 'ciao~' }, ignored: [] }).clamped.some((c) => c.startsWith('artText')) && resolveConfig(sanitize({}), { params: { artText: 'Ciao è' }, ignored: [] }).clamped.length === 0, 'artText clamping notice only for dropped characters');
   ok(u.ignored.length === 2, `parseUrl ignored (${u.ignored.join(' | ')})`);
   const r = resolveConfig(sanitize({}), u);
   ok(r.params.back === hi('back') && r.clamped.length === 1 && r.params.model === 'iphone-xr', 'resolveConfig clamps');

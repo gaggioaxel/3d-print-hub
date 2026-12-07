@@ -11,6 +11,7 @@
 
 import { PHONES, PHONE_IDS, isPort, isAlwaysOpen, featureLabel } from './phones.js';
 import { ARTWORKS } from './artwork.js';
+import { normalizeText, textStrokes } from './font.js';
 import { BACK_PATTERNS, SIDE_PATTERNS, PATTERN_MODES, buildBackPattern, buildSidePattern } from './patterns.js';
 
 export { PHONES, PHONE_IDS, isPort, isAlwaysOpen, featureLabel, BACK_PATTERNS, SIDE_PATTERNS, PATTERN_MODES };
@@ -49,9 +50,13 @@ export const DEFAULTS = {
   backPatternWeb: 1.6, // material between cells
   backArt: 'none', // picture engraved as ~1 mm grooves (prints back-down without supports); replaces the back pattern
   artWidth: 56,
+  artX: 0, // shift right (+) or left (-) as seen from the back, from the middle of the back
   artY: 0, // shift up (+) or down (-) from the middle of the area below the camera
-  artRotate: 'auto', // degrees counter-clockwise as seen from the back; 'auto' = the picture's own preferred turn
+  artRotate: 'auto', // any angle in degrees, counter-clockwise as seen from the back; 'auto' = the picture's own preferred turn
   artDepth: 0.6,
+  artText: '', // a line of text engraved under the picture (capitals; on its own when there is no picture)
+  textSize: 5, // its letter height
+  textGap: 3, // from the lowest point of the picture to the top of the letters
   patternMargin: 2.5, // distance of the patterns from the edges and from the openings
   sidePattern: 'none',
   sidePatternMode: 'relief',
@@ -84,15 +89,19 @@ export const LIMITS = {
   backPatternSize: [3, 20, 0.5],
   backPatternWeb: [1.2, 6, 0.1],
   artWidth: [20, 100, 1],
-  artY: [-40, 40, 1],
+  artX: [-40, 40, 0.5],
+  artY: [-60, 60, 0.5],
+  artRotate: [-180, 180, 1],
   artDepth: [0.2, 1, 0.1],
+  textSize: [3, 12, 0.5],
+  textGap: [0, 20, 0.5],
   patternMargin: [1, 10, 0.5],
   sidePatternDepth: [0.2, 1.2, 0.1],
   sidePatternSize: [2, 12, 0.5],
   sidePatternSpacing: [1.2, 8, 0.1],
 };
 
-export const UNITS = { hookAngle: 'deg', bumperAngle: 'deg', bumperEdgeAngle: 'deg' };
+export const UNITS = { hookAngle: 'deg', bumperAngle: 'deg', bumperEdgeAngle: 'deg', artRotate: 'deg' };
 export const BUTTON_STYLES = ['cutout', 'cover'];
 export const BUMPER_STYLES = ['solid', 'hollow'];
 export const BUMPER_EDGES = ['smooth', 'sharp'];
@@ -104,13 +113,13 @@ export const ENUMS = {
   bumperEdge: BUMPER_EDGES,
   grille: GRILLE_STYLES,
   backArt: ['none', ...Object.keys(ARTWORKS)],
-  artRotate: ['auto', '0', '90', '180', '270'],
   backPattern: BACK_PATTERNS,
   backPatternMode: PATTERN_MODES,
   sidePattern: SIDE_PATTERNS,
   sidePatternMode: PATTERN_MODES,
 };
 export const BOOLS = ['protectCamera', 'sensorRelief'];
+export const TEXTS = ['artText']; // free text, see normalizeText() in font.js
 
 // Fixed design constants (mm).
 const LIP_BAND = 0.4; // minimum straight band of the lip above the chamfer
@@ -297,7 +306,6 @@ export function normalizeButtons(v) {
 }
 const ENUM_ALIASES = {
   grille: { hole: 'holes', round: 'holes', dots: 'holes', bridged: 'holes', slots: 'slot', open: 'slot', long: 'slot' },
-  artRotate: { '-90': '270', '-180': '180', '-270': '90', '360': '0', none: '0', upright: '90', default: 'auto' },
   bumperStyle: { soft: 'hollow', air: 'hollow', filled: 'solid', full: 'solid' },
   bumperEdge: { square: 'sharp', step: 'sharp', hard: 'sharp', round: 'smooth', rounded: 'smooth', taper: 'smooth', tapered: 'smooth' },
   backPattern: { off: 'none', hexagon: 'hex', hexagons: 'hex', honeycomb: 'hex', circle: 'circles', dots: 'circles', diamond: 'diamonds', square: 'squares', triangle: 'triangles', line: 'lines', stripes: 'lines', wave: 'waves' },
@@ -330,8 +338,21 @@ export function normalizeModel(v) {
   return tail.length === 1 ? tail[0] : null;
 }
 
+// The turn a picture gets when artRotate is 'auto' (the dog stands head-up along the phone).
+export const autoArtRotate = (backArt) => ARTWORKS[backArt]?.rotate ?? 0;
+// Any angle, folded into -180..180 ('auto', empty or an unknown word: the picture's own preferred turn).
+function artRotateOf(q) {
+  const w = String(q.artRotate ?? '').trim().toLowerCase(), v = Number(q.artRotate);
+  const words = { none: 0, upright: 90 };
+  if (w in words) return words[w];
+  if (w === '' || !Number.isFinite(v)) return autoArtRotate(normalizeEnum('backArt', q.backArt) ?? DEFAULTS.backArt);
+  const a = ((v % 360) + 360) % 360;
+  return a > 180 ? a - 360 : a;
+}
+
 export function sanitize(p = {}) {
   const q = { ...DEFAULTS, ...p };
+  q.artRotate = artRotateOf(q);
   for (const [k, [a, b]] of Object.entries(LIMITS)) {
     const v = Number(q[k]);
     q[k] = clamp(Number.isFinite(v) ? v : DEFAULTS[k], a, b);
@@ -340,6 +361,7 @@ export function sanitize(p = {}) {
   const out = { model: q.model, ...Object.fromEntries(Object.keys(LIMITS).map((k) => [k, q[k]])) };
   for (const k of Object.keys(ENUMS)) out[k] = normalizeEnum(k, q[k]) ?? DEFAULTS[k];
   for (const k of BOOLS) out[k] = normalizeBool(q[k]) ?? DEFAULTS[k];
+  for (const k of TEXTS) out[k] = normalizeText(q[k]);
   return out;
 }
 
@@ -551,6 +573,33 @@ function mergeRanges(items, margin) {
     } else out.push({ ...it, names: [it.name], labels: [featureLabel(it)] });
   }
   return out.map(({ labels, ...g }) => ({ ...g, label: labels.join(' + ') }));
+}
+
+// Where the engraved picture and its line of text go (model frame). The picture's anchor (art.anchor, picture
+// pixels; default its middle) lands artX to the right and artY up, as seen from the back, from `base`; toMm maps
+// picture pixels (y down) to the model frame: u right and w up as seen from the back, turned by the rotation, then
+// x mirrored into the model. The text stays level, centred under the anchor, textGap below the lowest point of
+// the picture (with no picture it is centred on the anchor point itself). art may be null (text only).
+export function artLayout(art, p, base) {
+  const cx = base[0] - p.artX, cy = base[1] + p.artY;
+  let rot = 0, toMm = null, low = null;
+  if (art) {
+    const [pw, ph] = art.size, [ax, ay] = art.anchor ?? [pw / 2, ph / 2], k = p.artWidth / pw;
+    rot = p.artRotate === 'auto' ? art.rotate || 0 : Number(p.artRotate) || 0;
+    const exact = (v) => (Math.abs(v - Math.round(v)) < 1e-12 ? Math.round(v) : v); // quarter turns stay exact
+    const ca = exact(Math.cos((rot * Math.PI) / 180)), sa = exact(Math.sin((rot * Math.PI) / 180));
+    toMm = ([x, y]) => { const u = (x - ax) * k, w = -(y - ay) * k; return [cx - (u * ca - w * sa), cy + u * sa + w * ca]; };
+    low = Infinity;
+    for (const loops of Object.values(art.layers)) for (const l of loops) for (const q of l) low = Math.min(low, toMm(q)[1]);
+  }
+  let text = null;
+  if (p.artText) {
+    const size = p.textSize, f = size / 6, t = textStrokes(p.artText);
+    const top = low === null ? cy + size / 2 : low - p.textGap;
+    const lines = t.strokes.map((st) => st.map(([u, v]) => [cx - (u - t.width / 2) * f, top - size + v * f]));
+    text = { text: p.artText, lines, size, width: round2(t.width * f), top, groove: round2(clamp(0.13 * size, 0.5, 1.2)) };
+  }
+  return { rot, toMm, at: [cx, cy], text };
 }
 
 // ---------- Solids ----------
@@ -1072,39 +1121,41 @@ export function buildModel(wasm, params) {
   const patInfo = { back: null, sides: null, warnings: [], savedMm3: 0 };
   // Back: one 2D pattern inside the flat back (offset patternMargin from where the edge rounding starts),
   // outside the camera opening grown by the margin, extruded once.
-  if (p.backArt !== 'none') {
+  if (p.backArt !== 'none' || p.artText) {
     // Grooves only: 0.7 mm contour lines between the colour regions, plus hatching (1 mm groove, 1 mm rib)
     // in the regions the artwork's style asks for. Printed back-down every groove roof is a short bridge, so no supports are needed.
-    const art = ARTWORKS[p.backArt], [pw, phh] = art.size, k = p.artWidth / pw, line = art.line ?? ART_LINE, hw2 = line / 2;
-    const rot = p.artRotate === 'auto' ? art.rotate || 0 : Number(p.artRotate) || 0, ca = Math.round(Math.cos((rot * Math.PI) / 180)), sa = Math.round(Math.sin((rot * Math.PI) / 180));
+    const art = ARTWORKS[p.backArt] ?? null, line = art?.line ?? ART_LINE, hw2 = line / 2;
     const depth = Math.min(p.artDepth, Math.max(0, d.back - MIN_BACK_LEFT));
     if (depth < p.artDepth - 1e-9) patInfo.warnings.push(`Artwork depth reduced from ${p.artDepth} to ${round2(depth)} mm so that ${MIN_BACK_LEFT} mm of the back remains.`);
     if (p.backPattern !== 'none') patInfo.warnings.push('The back pattern is not used while an artwork is engraved on the back.');
     // the picture stays clear of the camera and of a plateau pocket (the back is thinner over it)
     const camZone = T(T(CrossSection.union(backKeepouts.map(keepoutCS))).offset(p.patternMargin, 'Round', 2, 32));
     const camLow = camZone.bounds().min[1];
-    const cy = (camLow + (-H / 2 + d.eBack + p.patternMargin)) / 2 + p.artY;
+    const base = [0, (camLow + (-H / 2 + d.eBack + p.patternMargin)) / 2]; // where artX = artY = 0 puts the anchor
+    const { rot, toMm, at: [cx, cy], text } = artLayout(art, p, base);
     const grooves = [];
-    for (const [name, loops] of Object.entries(art.layers)) {
+    // open centre lines engraved at a fixed width (r = half of it) in mm, whatever the picture size
+    const strokeCS = (lines, r) => {
+      const parts = [];
+      for (const q of lines) {
+        for (let i = 0; i < q.length; i++) {
+          parts.push(T(T(CrossSection.circle(r, 12)).translate(q[i])));
+          if (i === 0) continue;
+          const [ax, ay] = q[i - 1], [bx, by] = q[i], L = Math.hypot(bx - ax, by - ay);
+          if (L < 1e-6) continue;
+          const nx = (-(by - ay) / L) * r, ny = ((bx - ax) / L) * r;
+          parts.push(T(new CrossSection([[[ax + nx, ay + ny], [bx + nx, by + ny], [bx - nx, by - ny], [ax - nx, ay - ny]]], 'NonZero')));
+        }
+      }
+      return parts.length ? T(CrossSection.union(parts)) : null;
+    };
+    if (text) { const g = strokeCS(text.lines, text.groove / 2); if (g) grooves.push(g); }
+    for (const [name, loops] of Object.entries(art?.layers ?? {})) {
       // seen from the back, x is mirrored with respect to the model frame (and so is the winding, twice with y)
       const st = art.style?.[name] || {};
-      // u right, w up as seen from the back; turned by rot, then x mirrored into the model frame
-      const toMm = ([x, y]) => { const u = (x - pw / 2) * k, w = -(y - phh / 2) * k; return [-(u * ca - w * sa), cy + u * sa + w * ca]; };
       if (st.stroke) {
-        // open centre lines engraved at a fixed width in mm, whatever the picture size
-        const r = st.stroke / 2, parts = [];
-        for (const line of loops) {
-          const q = line.map(toMm);
-          for (let i = 0; i < q.length; i++) {
-            parts.push(T(T(CrossSection.circle(r, 12)).translate(q[i])));
-            if (i === 0) continue;
-            const [ax, ay] = q[i - 1], [bx, by] = q[i], L = Math.hypot(bx - ax, by - ay);
-            if (L < 1e-6) continue;
-            const nx = (-(by - ay) / L) * r, ny = ((bx - ax) / L) * r;
-            parts.push(T(new CrossSection([[[ax + nx, ay + ny], [bx + nx, by + ny], [bx - nx, by - ny], [ax - nx, ay - ny]]], 'NonZero')));
-          }
-        }
-        if (parts.length) grooves.push(T(CrossSection.union(parts)));
+        const g = strokeCS(loops.map((l) => l.map(toMm)), st.stroke / 2);
+        if (g) grooves.push(g);
         continue;
       }
       const cs = T(new CrossSection(loops.map((l) => l.map(toMm)), 'EvenOdd'));
@@ -1127,7 +1178,7 @@ export function buildModel(wasm, params) {
       const bars = [];
       const bw = st.width ?? ART_HATCH, pitch = bw + (st.gap ?? ART_HATCH);
       for (let t = -120; t <= 120; t += pitch) bars.push(T(T(CrossSection.square([300, bw], true)).translate([0, t])));
-      const hatch = T(T(T(CrossSection.union(bars)).rotate(st.hatch - rot)).translate([0, cy]));
+      const hatch = T(T(T(CrossSection.union(bars)).rotate(st.hatch - rot)).translate([cx, cy]));
       const inset = outline ? hw2 + (st.rib ?? ART_RIB) : 0;
       grooves.push(T(hatch.intersect(inset > 0 ? T(cs.offset(-inset, 'Round', 2, 12)) : cs)));
     }
@@ -1136,12 +1187,18 @@ export function buildModel(wasm, params) {
     const area = T(T(new CrossSection([ringAt(-(d.eBack + p.patternMargin))], 'NonZero')).subtract(camZone));
     const full = g.area();
     g = T(g.intersect(area));
-    if (full - g.area() > 0.02 * full) patInfo.warnings.push(`Part of the artwork (${Math.round((100 * (full - g.area())) / full)}%) falls on the camera or past the edge margin and is cut off: reduce its width or move it.`);
+    if (full - g.area() > 0.02 * full) patInfo.warnings.push(`Part of the ${art && text ? 'artwork and text' : art ? 'artwork' : 'text'} (${Math.round((100 * (full - g.area())) / full)}%) falls on the camera or past the edge margin and is cut off: reduce its width or move it.`);
     if (depth > 0.05 && g.area() > 0) {
       cuts.push(T(T(g.extrude(depth + 1)).translate([0, 0, d.zMin - 1])));
       patInfo.savedMm3 += g.area() * depth;
     }
-    patInfo.art = { name: p.backArt, width: p.artWidth, rotation: rot, depth: round2(depth), areaMm2: round2(g.area()) };
+    patInfo.art = {
+      name: p.backArt, width: art ? p.artWidth : null, rotation: rot, depth: round2(depth), areaMm2: round2(g.area()), at: [p.artX, p.artY],
+      text: text ? { text: text.text, size: text.size, width: text.width, groove: text.groove } : null,
+      // for the placement map (model frame): the case outline, the back edge and the camera keep-out the picture
+      // stays clear of, and the point artX = artY = 0 stands for
+      map: { outer: ringAt(sideOut).map(([x, y]) => [x, y]), edge: ringAt(-(d.eBack + p.patternMargin)).map(([x, y]) => [x, y]), keep: camZone.toPolygons(), base },
+    };
   } else if (p.backPattern !== 'none') {
     const pm = p.patternMargin;
     // Area available on the flat back: the real outline pulled in to where the back face starts to

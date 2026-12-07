@@ -142,6 +142,22 @@ input[type=range] { width: 100%; accent-color: var(--accent); margin: 0; }
 .toggle input { accent-color: var(--accent); width: 16px; height: 16px; margin: 0; }
 .field.disabled, .toggle.disabled, section.disabled { opacity: .45; pointer-events: none; }
 .hint { color: var(--muted); font-size: 12px; margin: 2px 0 8px; }
+.artmap { margin: 2px 0 12px; }
+.artmap svg { display: block; width: 100%; max-height: 300px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; cursor: crosshair; touch-action: none; }
+.artmap svg:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.artmap .am-outer { fill: var(--panel); stroke: var(--line); stroke-width: .6; }
+.artmap .am-edge { fill: none; stroke: var(--muted); stroke-width: .4; stroke-dasharray: 1.5 1.5; }
+.artmap .am-keep { fill: var(--track); stroke: var(--muted); stroke-width: .3; }
+.artmap .am-fill { fill: var(--model); fill-opacity: .75; }
+.artmap .am-line { fill: none; stroke: var(--model); stroke-width: .7; stroke-linecap: round; stroke-linejoin: round; }
+.artmap .am-guide { stroke: var(--muted); stroke-width: .3; stroke-dasharray: 2 2; opacity: .5; }
+.artmap .am-guide.on { stroke: var(--accent); opacity: 1; stroke-dasharray: none; }
+.artmap .am-mark circle { fill: none; stroke: var(--accent); stroke-width: .6; }
+.artmap .am-mark line { stroke: var(--accent); stroke-width: .4; }
+.artmap .am-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px; font-size: 12px; color: var(--muted); }
+.artmap .am-row button { padding: 3px 10px; font-size: 12px; }
+.artmap.empty { display: none; }
+.artmap.disabled { opacity: .45; pointer-events: none; }
 .row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; align-items: center; }
 button {
   font: inherit; border: 1px solid var(--line); background: var(--panel-2); color: var(--text);
@@ -272,10 +288,11 @@ main { position: relative; min-width: 0; background: var(--viewport); }
   .cut-ctrl input[type=range] { width: 84px; }
   .free-readout { border-left: none; padding-left: 0; }
 }
-select {
+select, .field input[type=text] {
   width: 100%; padding: 7px 8px; border: 1px solid var(--line); border-radius: 6px;
   background: var(--panel-2); color: var(--text); font: inherit; margin-bottom: 10px;
 }
+.field input[type=text] { box-sizing: border-box; margin-bottom: 0; letter-spacing: .04em; }
 .warn { margin: 8px 0 0; padding: 8px 10px; border: 1px solid var(--accent); border-radius: 8px; font-size: 12px; background: var(--panel-2); }
 .warn ul { margin: 0; padding-left: 16px; }
 .material { margin-top: 10px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); font-size: 12px; }

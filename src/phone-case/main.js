@@ -3,7 +3,9 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import Module from 'manifold-3d';
 import wasmBinary from '../../node_modules/manifold-3d/manifold.wasm';
-import { DEFAULTS, LIMITS, UNITS, ENUMS, BOOLS, PHONES, PHONE_IDS, sanitize, derive, buildModel } from './geometry.js';
+import { DEFAULTS, LIMITS, UNITS, ENUMS, BOOLS, PHONES, PHONE_IDS, sanitize, derive, buildModel, autoArtRotate } from './geometry.js';
+import { createArtMap } from './artmap.js';
+import { normalizeText, TEXT_MAX } from './font.js';
 import { buildInfo, buildSchema, buildSTL, stlFileName, toBase64, mergeParams, parseUrl, resolveConfig, buildShareUrl } from './info.js';
 import { version } from '../../package.json';
 import { mountAiButton } from '../shared/ai-button.js';
@@ -98,9 +100,9 @@ const GROUPS = [
     hint: 'Smooth ends fade into the wall over a long ramp; sharp ends stop with a short shoulder (90° = square step), keeping the reinforcement on the corner. Each bumper is a sealed air chamber with thin walls: the air cushions the impact. The notes warn you when one has to be built solid.',
   },
   {
-    title: 'Back picture (engraved)',
-    items: [{ select: 'backArt', label: 'Picture' }, { radio: 'artRotate', label: 'Rotation', options: [['auto', 'Auto'], ['0', '0°'], ['90', '90°'], ['180', '180°'], ['270', '270°']] }, ['artWidth', 'Width'], ['artY', 'Shift up / down'], ['artDepth', 'Groove depth']],
-    hint: 'Engraved as 0.5 to 1 mm grooves, so it prints back-down with no supports. Rotation is counter-clockwise as seen from the back (Auto: the dog stands head-up). It replaces the back pattern.',
+    title: 'Back picture and text (engraved)',
+    items: [{ select: 'backArt', label: 'Picture' }, { text: 'artText', label: 'Text under the picture' }, { artMap: true }, ['artRotate', 'Rotation (°)'], ['artWidth', 'Width'], ['artX', 'Shift right / left'], ['artY', 'Shift up / down'], ['textSize', 'Letter height'], ['textGap', 'Gap between picture and text'], ['artDepth', 'Groove depth']],
+    hint: 'The map shows the back as seen from behind: click or drag to place the picture and its text (they snap to the centre lines; arrow keys nudge them). Rotation is counter-clockwise as seen from the back; picking a picture sets its own size and turn (the dog stands head-up). The text is engraved in capitals, level and centred under the picture, or on its own without one. Everything is engraved as 0.5 to 1.2 mm grooves, so it prints back-down with no supports. It replaces the back pattern.',
   },
   {
     title: 'Back pattern',
@@ -113,6 +115,7 @@ const GROUPS = [
   },
 ];
 const inputs = {};
+let artMap = null; // placement map of the engraved picture (artmap.js)
 function buildPanel() {
   const sel = $('model');
   for (const id of PHONE_IDS) sel.append(Object.assign(document.createElement('option'), { value: id, textContent: PHONES[id].name }));
@@ -144,6 +147,28 @@ function buildPanel() {
       sec.append(box);
     }
     for (const item of g.items) {
+      if (item.text) {
+        const key = item.text;
+        const f = document.createElement('div');
+        f.className = 'field';
+        f.innerHTML = `<label><span>${item.label}</span><small>capitals, up to ${TEXT_MAX}</small></label>`;
+        const t = Object.assign(document.createElement('input'), { type: 'text', value: params[key] ?? '', maxLength: TEXT_MAX + 8, placeholder: 'none', spellcheck: false, autocomplete: 'off' });
+        t.setAttribute('aria-label', g.title + ': ' + item.label);
+        t.style.gridColumn = '1 / -1';
+        t.addEventListener('input', () => { params[key] = normalizeText(t.value); changed(); });
+        t.addEventListener('change', () => { t.value = params[key]; });
+        f.append(t);
+        sec.append(f);
+        inputs[key] = { text: t, field: f };
+        continue;
+      }
+      if (item.artMap) {
+        const move = (x, y) => { params.artX = x; params.artY = y; artMap.draw(params); changed(); };
+        artMap = createArtMap({ limits: { artX: LIMITS.artX, artY: LIMITS.artY }, onMove: move, onCentre: () => move(0, 0) });
+        sec.append(artMap.el);
+        inputs.artMap = { field: artMap.el };
+        continue;
+      }
       if (item.action) {
         const b = Object.assign(document.createElement('button'), { type: 'button', textContent: item.label });
         b.style.cssText = 'width:100%;margin:0 0 10px';
@@ -195,6 +220,7 @@ function buildPanel() {
           params[key] = s2.value;
           // a picture may suggest its own size (the dog, upright, fills the back best at 72 mm)
           if (key === 'backArt' && ARTWORKS[s2.value]?.width) params.artWidth = ARTWORKS[s2.value].width;
+          if (key === 'backArt') params.artRotate = autoArtRotate(s2.value);
           changed();
         });
         f.append(s2);
@@ -240,6 +266,7 @@ function refreshPanel() {
     if (el.range) { el.range.value = params[key]; el.num.value = params[key]; }
     if (el.select) el.select.value = params[key];
     if (el.check) el.check.checked = !!params[key];
+    if (el.text && document.activeElement !== el.text) el.text.value = params[key] ?? ''; // not while typing
   }
   const off = (key, flag) => inputs[key]?.field?.classList.toggle('disabled', !!flag);
   off('cameraRecess', !params.protectCamera);
@@ -248,8 +275,11 @@ function refreshPanel() {
   off('bumperEdgeAngle', !params.bumper || params.bumperEdge !== 'sharp');
   off('bumperShell', !params.bumper || params.bumperStyle !== 'hollow');
   const art = params.backArt === 'none';
-  for (const k of ['artWidth', 'artY', 'artDepth', 'artRotate']) off(k, art);
-  off('backPattern', !art);
+  const noText = !params.artText;
+  for (const k of ['artWidth', 'artRotate']) off(k, art);
+  for (const k of ['artX', 'artY', 'artDepth', 'artMap']) off(k, art && noText);
+  off('textSize', noText); off('textGap', noText || art);
+  off('backPattern', !(art && noText));
   const bp = params.backPattern === 'none';
   for (const k of ['backPatternMode', 'backPatternSize', 'backPatternWeb', 'patternMargin']) off(k, bp);
   off('backPatternDepth', bp || params.backPatternMode !== 'relief');
@@ -1022,6 +1052,7 @@ let lastError = null;
 let lastNotes = []; // clamping notices of the last setParams call
 function changed() {
   refreshPanel();
+  artMap?.draw(params);
   saveParams();
   clearTimeout(timer);
   $('busy').classList.add('on');
@@ -1072,6 +1103,7 @@ function rebuild() {
   showWarnings();
 
   buildDots();
+  artMap?.draw(params, d.patterns.art?.map);
   const modelChanged = params.model !== lastModelId;
   if (modelChanged) {
     lastModelId = params.model;

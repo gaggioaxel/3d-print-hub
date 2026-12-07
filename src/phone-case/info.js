@@ -1,11 +1,12 @@
 // Environment-independent helpers shared by the browser app (main.js), the prompt and the Node CLI:
 // model info as plain JSON, parameter schema, STL export of a built model, and URL/config encoding.
 // No DOM, no WASM loading here.
-import { DEFAULTS, LIMITS, UNITS, ENUMS, BOOLS, PHONES, PHONE_IDS, BUTTON_STYLES, DENSITY, sanitize, normalizeModel, normalizeEnum, normalizeBool, derive, coverGeometry, toSTL, isAlwaysOpen } from './geometry.js';
+import { DEFAULTS, LIMITS, UNITS, ENUMS, BOOLS, TEXTS, PHONES, PHONE_IDS, BUTTON_STYLES, DENSITY, sanitize, normalizeModel, normalizeEnum, normalizeBool, derive, coverGeometry, toSTL, isAlwaysOpen, autoArtRotate } from './geometry.js';
+import { TEXT_CHARS, TEXT_MAX, normalizeText } from './font.js';
 
 export const NUMERIC_KEYS = Object.keys(LIMITS);
 export const ENUM_KEYS = Object.keys(ENUMS);
-export const KNOWN_KEYS = ['model', ...NUMERIC_KEYS, ...ENUM_KEYS, ...BOOLS];
+export const KNOWN_KEYS = ['model', ...NUMERIC_KEYS, ...ENUM_KEYS, ...BOOLS, ...TEXTS];
 export { PHONES, PHONE_IDS, BUTTON_STYLES, ENUMS };
 const ALIASES = { lipHeight: 'lip', button: 'buttons', phone: 'model', bumperThickness: 'bumper', camera: 'protectCamera' };
 
@@ -47,7 +48,11 @@ export const DESCRIPTIONS = {
   backPatternWeb: 'Material between back pattern cells (at least 1.2)',
   backArt: "Picture engraved on the back as 0.7-1 mm grooves ('none', 'portrait', 'dog', 'griffin' or 'eyesweb'); prints back-down without supports and replaces the back pattern",
   artWidth: 'Width of the engraved picture as drawn, before rotating (up to 100; the dog fits the back best at 72, the griffin at 54, the eyesweb logo at 50)',
-  artRotate: "Turn of the engraved picture, counter-clockwise as seen from the back: 'auto' (the picture's own preferred turn: the dog stands head-up along the phone), '0', '90', '180' or '270'",
+  artRotate: "Turn of the engraved picture in degrees, counter-clockwise as seen from the back, any angle (-180..180). Default 'auto': the picture's own preferred turn (the dog stands head-up along the phone, 90).",
+  artText: 'A line of text engraved under the picture (or on its own without one): capitals, digits and a little punctuation, up to 32 characters; lower case is set in capitals and accents are dropped. Empty = none',
+  textSize: 'Letter height of the engraved text (the groove is about an eighth of it, 0.5 to 1.2 mm)',
+  textGap: 'Gap from the lowest point of the picture to the top of the text',
+  artX: 'Horizontal shift of the picture from the middle of the back, as seen from the back (+ = right); the page also has a map to drag it',
   artY: 'Vertical shift of the picture from the middle of the area below the camera (+ = up)',
   artDepth: 'Depth of the engraved grooves (reduced so that at least 0.6 mm of back remains)',
   patternMargin: 'Distance of the patterns from the back edge rounding, the camera opening and the side cut-outs',
@@ -74,6 +79,7 @@ export function buildSchema() {
       ...Object.fromEntries(ENUM_KEYS.filter((k) => k !== 'buttons').map((k) => [k, { type: 'enum', values: ENUMS[k], default: DEFAULTS[k], description: DESCRIPTIONS[k] }])),
     },
     boolean: Object.fromEntries(BOOLS.map((k) => [k, { type: 'boolean', default: DEFAULTS[k], description: DESCRIPTIONS[k] }])),
+    text: Object.fromEntries(TEXTS.map((k) => [k, { type: 'string', maxLength: TEXT_MAX, characters: TEXT_CHARS, default: DEFAULTS[k], description: DESCRIPTIONS[k] }])),
   };
 }
 
@@ -201,11 +207,17 @@ export function mergeParams(current, partial = {}, replace = false) {
   const params = sanitize(next);
   const clamped = [];
   for (const k of NUMERIC_KEYS) {
+    if (k === 'artRotate') continue; // any angle is fine (folded into -180..180, words become the picture's own turn)
     if (k in inc && Number(inc[k]) !== params[k]) clamped.push(`${k}: ${JSON.stringify(inc[k])} -> ${params[k]} (allowed ${LIMITS[k][0]}..${LIMITS[k][1]})`);
   }
   if ('model' in inc && normalizeModel(inc.model) == null) clamped.push(`model: ${JSON.stringify(inc.model)} -> ${params.model} (allowed ${PHONE_IDS.join(', ')})`);
   for (const k of ENUM_KEYS) {
     if (k in inc && normalizeEnum(k, inc[k]) == null) clamped.push(`${k}: ${JSON.stringify(inc[k])} -> ${params[k]} (allowed ${ENUMS[k].join(', ')})`);
+  }
+  for (const k of TEXTS) {
+    // capitals and dropped accents are expected; say so only when characters had to go
+    const plain = k in inc ? String(inc[k] ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/\s+/g, ' ').trim() : null;
+    if (plain !== null && plain !== params[k]) clamped.push(`${k}: ${JSON.stringify(inc[k])} -> ${JSON.stringify(params[k])} (letters A-Z, digits and ${TEXT_CHARS.replace(/[A-Z0-9 ]/g, '')}, at most ${TEXT_MAX})`);
   }
   for (const k of BOOLS) {
     if (k in inc && normalizeBool(inc[k]) == null) clamped.push(`${k}: ${JSON.stringify(inc[k])} -> ${params[k]} (allowed true, false)`);
@@ -257,6 +269,10 @@ export function parseUrl(search = '', hash = '') {
       } else if (BOOLS.includes(k)) {
         const b = normalizeBool(v);
         if (b != null) params[k] = b; else ignored.push(`${k0}=${v} is not valid (use 1 or 0)`);
+      } else if (TEXTS.includes(k)) {
+        params[k] = normalizeText(v);
+      } else if (k === 'artRotate' && ['auto', 'default', 'none', 'upright'].includes(v.trim().toLowerCase())) {
+        params[k] = v.trim().toLowerCase(); // words sanitize() turns into an angle (auto = the picture's own turn)
       } else if (NUMERIC_KEYS.includes(k)) {
         if (v.trim() !== '' && Number.isFinite(Number(v))) params[k] = Number(v);
         else ignored.push(`${k0}=${v} is not a number`);
@@ -275,7 +291,9 @@ export function resolveConfig(current, parsed, replace = false) {
 // Param keys that differ from the defaults (compact config for links).
 export function diffFromDefaults(p) {
   const out = {};
-  for (const k of KNOWN_KEYS) if (p[k] !== DEFAULTS[k]) out[k] = p[k];
+  // artRotate's default is the picture's own turn, so it depends on backArt
+  const def = (k) => (k === 'artRotate' ? autoArtRotate(p.backArt) : DEFAULTS[k]);
+  for (const k of KNOWN_KEYS) if (p[k] !== def(k) && !(k === 'artRotate' && p[k] === 'auto')) out[k] = p[k];
   return out;
 }
 
@@ -284,7 +302,7 @@ export function buildShareUrl(p, base) {
   const diff = diffFromDefaults(p);
   const q = [];
   q.push(`model=${p.model}`);
-  for (const k of [...NUMERIC_KEYS, ...ENUM_KEYS, ...BOOLS]) if (k in diff) q.push(`${k}=${typeof diff[k] === 'boolean' ? (diff[k] ? 1 : 0) : diff[k]}`);
+  for (const k of [...NUMERIC_KEYS, ...ENUM_KEYS, ...BOOLS, ...TEXTS]) if (k in diff) q.push(`${k}=${typeof diff[k] === 'boolean' ? (diff[k] ? 1 : 0) : encodeURIComponent(diff[k])}`);
   return `${base}?${q.join('&')}`;
 }
 
