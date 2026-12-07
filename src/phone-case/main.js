@@ -59,7 +59,7 @@ const OPTION_LABELS = {
   bumperStyle: { solid: 'Solid (no cushioning)', hollow: 'Hollow: air chamber (absorbs impacts)' },
   backPatternMode: { through: 'Holes through the back', relief: 'Engraved (relief)' },
   sidePatternMode: { through: 'Holes through the wall', relief: 'Engraved (relief)' },
-  backArt: { none: 'None', portrait: 'Portrait (spiky hair)', dog: 'Dog in a bucket hat', griffin: 'Griffin (Genoa)' },
+  backArt: { none: 'None', portrait: 'Portrait (spiky hair)', dog: 'Dog in a bucket hat', griffin: 'Griffin (Genoa)', eyesweb: 'eyesweb logo' },
   backPattern: { none: 'None', hex: 'Hexagons', circles: 'Circles', diamonds: 'Diamonds', squares: 'Squares', triangles: 'Triangles', lines: 'Lines', waves: 'Waves' },
   sidePattern: { none: 'None', ribs: 'Ribs', slots: 'Slots', dots: 'Dots', chevrons: 'Chevrons', waves: 'Waves' },
 };

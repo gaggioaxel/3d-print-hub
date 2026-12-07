@@ -13,7 +13,7 @@ export function hotspots(d) {
     const sx = b.side === 'left' ? -1 : 1;
     list.push({ group: 'Side buttons', label: `Side button: ${b.name.replace(/-/g, ' ')}`, at: [sx * (W / 2 + so), H / 2 - (b.y0 + b.y1) / 2, zs + b.zCenter], n: [sx, 0, 0], eye: [sx, -0.25, 0.45], dist: 75 });
   }
-  const port = d.ph.bottom.find((b) => b.name === 'lightning');
+  const port = d.ph.bottom.find((b) => b.port);
   if (port) list.push({ group: 'Bottom opening', label: 'Bottom opening', at: [port.xCenter - W / 2, -H / 2 - so, zs + port.zCenter], n: [0, -1, 0], eye: [0.15, -1, 0.35], dist: 70 });
   const back = { n: [0, 0, -1], eye: [0, 0.15, -1] };
   list.push({ group: 'Camera', label: 'Camera', at: [camX, camY, 0], ...back, dist: 110 });

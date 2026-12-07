@@ -9,11 +9,11 @@
 // phone, the cavity and the outer shell are all convex hulls of a few plan outlines stacked at
 // different heights. The lip underside is a 45 degree chamfer (prints without supports).
 
-import { PHONES, PHONE_IDS } from './phones.js';
+import { PHONES, PHONE_IDS, isPort, isAlwaysOpen } from './phones.js';
 import { ARTWORKS } from './artwork.js';
 import { BACK_PATTERNS, SIDE_PATTERNS, PATTERN_MODES, buildBackPattern, buildSidePattern } from './patterns.js';
 
-export { PHONES, PHONE_IDS, BACK_PATTERNS, SIDE_PATTERNS, PATTERN_MODES };
+export { PHONES, PHONE_IDS, isPort, isAlwaysOpen, BACK_PATTERNS, SIDE_PATTERNS, PATTERN_MODES };
 
 export const DEFAULTS = {
   model: 'iphone-12-mini',
@@ -124,7 +124,7 @@ const BUMP = 0.5; // height of the button bump on a cover
 const MIN_WEB = 1.0; // minimum material between adjacent openings (closer ones are merged)
 const SWITCH_Z_KEEP = 0.4; // the switch opening stays this far above the back face and below the glass
 const ART_LINE = 0.7, ART_HATCH = 1.0, ART_RIB = 0.8; // engraved artwork: groove width, material between contour and hatching
-const PORT_MARGIN = 0.2; // margin around the Lightning keepout
+const PORT_MARGIN = 0.2; // margin around the Lightning / USB-C keepout
 const PILLAR_HOLE_GAP = 0.3, PILLAR_MIN = 0.8; // posts beside the port: distance kept from the nearest grille hole, narrowest post built
 const GRILLE_Z = 0.8, GRILLE_X = 0.5; // speaker/mic slot margins
 const GRILLE_HOLE = 0.2, GRILLE_POST_MIN = 0.5; // per-hole openings: margin around each hole, thinnest post between two
@@ -420,11 +420,14 @@ export function derive(params) {
   if (roundOut + roundInH > topWidth - 0.2) { const k = Math.max(0, topWidth - 0.2) / (roundOut + roundInH); roundOut *= k; roundInH *= k; }
   const roundIn = Math.min(roundInH, Math.max(0, hookThickness - 0.05));
   const frontKeepouts = (ph.frontKeepouts || []).map((k) => ({ ...k }));
+  // Camera plateau across the width (17 Pro Max): a pocket plateau.height + c deep in the inside of the back.
+  // What is left of the back over it; at 0 or less the case is open over the whole plateau.
+  const plateau = ph.plateau ? { height: ph.plateau.height, bottom: ph.plateau.bottom, skin: round2(back - ph.plateau.height), open: back - ph.plateau.height < 1e-9 } : null;
   return {
     p, ph, W, H, D, r, e, c, wall, back, backRequested: p.back, backRaised, camTop, cameraRecessed, inset, R, sStart, zStart,
     sGlass, sOpen, lipOverlap, lipOverlapRequested: p.lipOverlap, lipOverlapClamped, screenGap: p.screenGap, hookGap,
     zChamfer, lipEff, zTop, hookThickness, roundOut, roundIn, roundInH, K, gapDriven, plateBottom, zMin, zShift: -zMin, sideOut,
-    line, cavityStations, knee, eBack, eFront, zWidest, zFlat0, zFlat1, frontKeepouts,
+    line, cavityStations, knee, eBack, eFront, zWidest, zFlat0, zFlat1, frontKeepouts, plateau,
     outer: { width: round2(W + 2 * sideOut), height: round2(H + 2 * sideOut), thickness: round2(zTop - zMin) },
     magsafe: !!ph.magsafe,
   };
@@ -468,6 +471,20 @@ export function switchOpening(d, p) {
     along: round2(along), across: round2(across),
     length: round2(yHi - yLo), height: round2(zHi - zLo),
     clamped: along < m - 1e-9 || across < m - 1e-9,
+  };
+}
+
+// Opening for a control with an Apple keepout of its own (Camera Control), always cut: keepout.length along the
+// side and keepout.height across the thickness, both measured at the phone's surface, corner radius keepout.r;
+// along the side its ends open outward at keepout.flareDeg from the surface. Across the thickness it stays
+// SWITCH_Z_KEEP above the back face and below the glass (like the switch), so the back and the lip run on.
+export function keepoutOpening(d, b) {
+  const k = b.keepout, yc = (b.y0 + b.y1) / 2;
+  const z0 = Math.max(b.zCenter - k.height / 2, SWITCH_Z_KEEP), z1 = Math.min(b.zCenter + k.height / 2, d.D - SWITCH_Z_KEEP);
+  const flare = 1 / Math.tan((k.flareDeg * Math.PI) / 180); // growth of each end per mm away from the phone's side
+  return {
+    name: b.name, side: b.side, y0: yc - k.length / 2, y1: yc + k.length / 2, z0, z1, r: k.r, flareDeg: k.flareDeg, flare,
+    length: k.length, height: round2(z1 - z0), requestedHeight: k.height, clamped: z1 - z0 < k.height - 1e-9,
   };
 }
 
@@ -811,6 +828,30 @@ export function buildModel(wasm, params) {
     }
   }
 
+  // Camera plateau across the whole width (17 Pro Max): in the top band of the back the phone is the same body
+  // moved plateau.height further back (the side band and the back rounding carry on). The cavity gets that same
+  // shifted cavity in the band (a pocket on the inside of the back), and the shell the shifted shell, cut at the
+  // bed, so the wall keeps its thickness round the plateau's sides. Both are exact offsets of the shifted body.
+  let cavityAll = cavity, platBody = null;
+  const plat = ph.plateau;
+  if (plat) {
+    const h = plat.height, big = 1000;
+    const band = (fromTop) => T(Manifold.cube([big, big, big]).translate([-big / 2, H / 2 - fromTop, -big / 2]));
+    // Only the back part of each section is moved: up to where the side is dead flat again (zFlat0 after the
+    // shift), where the moved surface meets the unmoved one in the same vertical face. Lighter than moving the
+    // whole solids, and exactly the same shape.
+    const zEnd = d.zFlat0 + h;
+    const low = (st) => st.filter(([, z]) => z < zEnd - 1e-6);
+    const cavLow = [...low(d.cavityStations.map((q) => [q.s, q.z])), [c, zEnd]].map(([s0, z]) => [s0, z - h]);
+    cavityAll = T(Manifold.union([cavity, T(T(hullOf(cavLow)).intersect(band(plat.bottom + c)))]));
+    // The wall round the plateau's sides (the plain wall: the corner bumpers stay as they are), cut at the bed.
+    const outLow = [...low(offsetSection(d.line, c + wall, (mz) => (mz < 0 ? c + back : c + wall)).map((q) => [q.s, q.z])), [sideOut, zEnd]]
+      .map(([s0, z]) => [s0, z - h]);
+    const aboveBed = T(Manifold.cube([big, big, big]).translate([-big / 2, -big / 2, d.zMin]));
+    shell = T(Manifold.union([shell, T(T(T(hullOf(outLow)).intersect(band(plat.bottom + c + wall))).intersect(aboveBed))]));
+    platBody = T(T(phoneBody.translate([0, 0, -h])).intersect(band(plat.bottom)));
+  }
+
   // ----- profile helpers -----
   const rrectCS = (w, h, rad) => {
     const rr = Math.min(rad, Math.min(w, h) / 2);
@@ -867,14 +908,23 @@ export function buildModel(wasm, params) {
   // Side buttons.
   const thru = sideOut + p.bumper + 2; // outer extent of a through cut, from the phone side
   const covers = [];
+  const keepoutCuts = [];
   const switchCut = switchOpening(d, p);
   for (const side of ['left', 'right']) {
     const sgn = side === 'left' ? -1 : 1;
     const xr = (inner, outer) => (sgn < 0 ? [-W / 2 - outer, -W / 2 - inner] : [W / 2 + inner, W / 2 + outer]);
     const list = ph.buttons.filter((b) => b.side === side);
-    const isCover = (b) => p.buttons === 'cover' && b.name !== 'ring-silent';
-    // The ring/silent switch has its own opening (switchMargin, see switchOpening()); the other cutouts use buttonMargin.
-    const cutList = list.filter((b) => !isCover(b) && b.name !== 'ring-silent'), coverList = list.filter(isCover);
+    const isCover = (b) => p.buttons === 'cover' && !isAlwaysOpen(b);
+    // The ring/silent switch has its own opening (switchMargin, see switchOpening()), Camera Control Apple's keepout
+    // (keepoutOpening()); the other cutouts use buttonMargin.
+    const cutList = list.filter((b) => !isCover(b) && !isAlwaysOpen(b)), coverList = list.filter(isCover);
+    for (const b of list.filter((bb) => bb.keepout)) {
+      const k = keepoutOpening(d, b), yc = H / 2 - (k.y0 + k.y1) / 2, zc = (k.z0 + k.z1) / 2, zs = k.z1 - k.z0;
+      // flared ends: exactly k.length long at the phone's side (x = W/2), longer outward
+      const at = (t, t2) => { const L = k.length + 2 * t * k.flare, [xa, xb] = xr(t, t2); return prismX(yc, zc, L, zs, Math.min(k.r + Math.max(t, 0) * k.flare, L / 2, zs / 2), xa, xb); };
+      cuts.push(T(Manifold.hull([at(-0.3, -0.29), at(thru - 0.01, thru)])));
+      keepoutCuts.push(k);
+    }
     if (switchCut && switchCut.side === side) {
       const sw = switchCut, len = sw.y1 - sw.y0, zs = sw.z1 - sw.z0;
       const [xa, xb] = xr(-0.3, thru);
@@ -910,13 +960,13 @@ export function buildModel(wasm, params) {
     }
   }
 
-  // Bottom edge: Lightning keepout and speaker/mic slots.
+  // Bottom edge: Lightning / USB-C keepout and speaker/mic slots.
   const [ya, yb] = [-H / 2 - thru, -H / 2 + 0.3];
   // Posts either side of the port: they tie the back to the lip across the bottom opening. Each one starts
   // `portClearance` from the port opening (room for the cable plug, the screws may end up covered) and is
   // `portPillars` wide, never closer than PILLAR_HOLE_GAP to the first microphone / speaker hole.
   const pillars = { requested: p.portPillars, clearance: p.portClearance, width: 0, gapBetween: null, posts: [], notes: [] };
-  const port = ph.bottom.find((b) => b.name === 'lightning');
+  const port = ph.bottom.find(isPort);
   if (p.portPillars > 0 && port && port.opening) {
     const xc = (port.opening[0] + port.opening[1]) / 2, half = (port.opening[1] - port.opening[0]) / 2;
     const inner = half + p.portClearance;
@@ -936,7 +986,7 @@ export function buildModel(wasm, params) {
   const bottomCut = (m) => (postBoxes.length ? T(m.subtract(T(Manifold.union(postBoxes)))) : m);
   const grilleInfo = { style: p.grille, rows: [], notes: [] };
   for (const b of ph.bottom) {
-    if (b.name === 'lightning') {
+    if (isPort(b)) {
       // With posts, the opening reaches at least the posts: the whole plug room stays free even when it is wider
       // than Apple's keepout (large portClearance).
       const wPort = Math.max(b.width + 2 * PORT_MARGIN, pillars.gapBetween ? pillars.gapBetween + 0.1 : 0);
@@ -944,10 +994,14 @@ export function buildModel(wasm, params) {
     } else if (p.grille === 'holes' && b.holes && b.holes.length) {
       // One opening per hole, as tall as the slot but with a round top: printed back-down the roof is a ~2 mm
       // arch instead of a 12-16 mm bridge that sags, and the posts left between the holes carry the wall.
-      const w = b.holeDia + 2 * GRILLE_HOLE, h = b.holeDia + 2 * GRILLE_Z;
       const xs = [...b.holes].sort((u, v) => u - v);
+      // Holes packed closely (17 Pro Max: 1.53 holes every 2.25 mm) get a smaller margin, down to 0.05 mm, so the
+      // posts between them stay GRILLE_POST_MIN wide; only closer than that the row becomes one slot.
+      const pitch = Math.min(...xs.slice(1).map((x, i) => x - xs[i]));
+      const gm = xs.length > 1 ? clamp((pitch - b.holeDia - GRILLE_POST_MIN) / 2, 0.05, GRILLE_HOLE) : GRILLE_HOLE;
+      const w = b.holeDia + 2 * gm, h = b.holeDia + 2 * GRILLE_Z;
       const minPost = Math.min(...xs.slice(1).map((x, i) => x - xs[i] - w));
-      if (xs.length > 1 && minPost < GRILLE_POST_MIN) {
+      if (xs.length > 1 && minPost < GRILLE_POST_MIN - 1e-9) {
         grilleInfo.notes.push(`${b.name}: holes too close for posts between them (${round2(minPost)} mm), one slot instead.`);
         const ws = b.x1 - b.x0 + 2 * GRILLE_X;
         cuts.push(bottomCut(prismY((b.x0 + b.x1) / 2 - W / 2, b.zCenter, ws, h, h / 2, ya, yb)));
@@ -977,7 +1031,9 @@ export function buildModel(wasm, params) {
     const depth = Math.min(p.artDepth, Math.max(0, d.back - MIN_BACK_LEFT));
     if (depth < p.artDepth - 1e-9) patInfo.warnings.push(`Artwork depth reduced from ${p.artDepth} to ${round2(depth)} mm so that ${MIN_BACK_LEFT} mm of the back remains.`);
     if (p.backPattern !== 'none') patInfo.warnings.push('The back pattern is not used while an artwork is engraved on the back.');
-    const camZone = T(T(camCut.project()).offset(p.patternMargin, 'Round', 2, 32));
+    let camZone = T(T(camCut.project()).offset(p.patternMargin, 'Round', 2, 32));
+    // A full-width camera plateau: the picture stays below it (the back is thinner over its pocket).
+    if (plat) camZone = T(camZone.add(T(T(CrossSection.square([W + 20, plat.bottom + c + 20], false)).translate([-W / 2 - 10, H / 2 - plat.bottom - c - p.patternMargin]))));
     const camLow = camZone.bounds().min[1];
     const cy = (camLow + (-H / 2 + d.eBack + p.patternMargin)) / 2 + p.artY;
     const grooves = [];
@@ -1053,6 +1109,8 @@ export function buildModel(wasm, params) {
     }
     const rad = clamp(reqRad, 1, Math.max(1, Math.min(hw, hh)));
     const keeps = [{ cx: camX, cy: camY, hw: (cam.w + 2 * m) / 2 + pm, hh: (cam.h + 2 * m) / 2 + pm, rad: cam.cornerRadius + m + pm }];
+    // Full-width camera plateau: no pattern over its pocket.
+    if (plat) keeps.push({ cx: 0, cy: H / 2, hw: W / 2 + pm + 5, hh: plat.bottom + c + pm, rad: 1 });
     if (backOpenings.length) {
       const r0 = cam.cornerRadius + m + pm;
       for (const op of backOpenings) {
@@ -1108,6 +1166,13 @@ export function buildModel(wasm, params) {
       const keeps = [];
       if (f === 'left' || f === 'right') {
         for (const b of ph.buttons.filter((bb) => bb.side === f)) {
+          if (b.keepout) {
+            const k = keepoutOpening(d, b), g2 = (sideOut + 0.3) * k.flare;
+            const [ua, ub] = grow(H / 2 - k.y1 - g2, H / 2 - k.y0 + g2, pm);
+            const [za, zb] = grow(k.z0, k.z1, pm);
+            keeps.push({ u0: ua, u1: ub, z0: za, z1: zb });
+            continue;
+          }
           if (b.name === 'ring-silent' && switchCut) {
             const [ua, ub] = grow(H / 2 - switchCut.y1, H / 2 - switchCut.y0, pm);
             const [za, zb] = grow(switchCut.z0, switchCut.z1, pm);
@@ -1131,7 +1196,7 @@ export function buildModel(wasm, params) {
         }
       } else if (f === 'bottom') {
         for (const b of ph.bottom) {
-          if (b.name === 'lightning') {
+          if (isPort(b)) {
             const g = PORT_MARGIN + pm;
             const [ua, ub] = grow(b.xCenter - W / 2 - b.width / 2, b.xCenter - W / 2 + b.width / 2, g);
             const [za, zb] = grow(b.zCenter - b.height / 2, b.zCenter + b.height / 2, g);
@@ -1183,7 +1248,7 @@ export function buildModel(wasm, params) {
   }
 
   // ----- assemble -----
-  const body = T(Manifold.difference(shell, cavity));
+  const body = T(Manifold.difference(shell, cavityAll));
   // Test sensor frustums against the pre-pattern lip body (fast, ~2 ms) and include them in the single cuts union.
   let sensorReliefCut = false;
   let sensorObstructed = false;
@@ -1277,6 +1342,7 @@ export function buildModel(wasm, params) {
   // Reference model of the phone itself: body + camera plateau, lenses, flash and mic + side buttons.
   // Everything here is a dimension Apple gives, so it is what the case has to clear.
   const ghostParts = [phoneBody];
+  if (platBody) ghostParts.push(platBody);
   ghostParts.push(prismZ(camX, camY, cam.w, cam.h, cam.cornerRadius, -cam.protrusion, 0.3));
   const round = (fx, fy, dia, top) => {
     if (!dia) return;
@@ -1296,7 +1362,7 @@ export function buildModel(wasm, params) {
 
   trash.delete(shifted);
   for (const o of trash) o.delete();
-  return { case: shifted, phone: ghost, phoneBody: bodyOut, params: p, dims: { ...d, covers, switchCut, patterns: patInfo, bumper: bumperInfo, portPillars: pillars, grille: grilleInfo, sensorReliefCut, sensorObstructed } };
+  return { case: shifted, phone: ghost, phoneBody: bodyOut, params: p, dims: { ...d, covers, switchCut, keepoutCuts, patterns: patInfo, bumper: bumperInfo, portPillars: pillars, grille: grilleInfo, sensorReliefCut, sensorObstructed } };
 }
 
 // Binary STL from manifold meshes (getMesh()).

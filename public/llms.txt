@@ -135,7 +135,7 @@ Flags are the same names as the URL params (`--wave`/`--no-wave`, `--rows 3,2,1`
 # Phone Case
 
 A web page that generates a custom-fit, 3D-printable protective phone case from Apple's dimensional drawings:
-rear camera opening (camera kept below the back face by a thicker flat back), side button cutouts or flexible covers, Lightning and speaker cutouts,
+rear camera opening (camera kept below the back face by a thicker flat back), side button cutouts or flexible covers (Camera Control on the 17 Pro Max is always cut out), Lightning / USB-C and speaker cutouts,
 a screen lip that rises above the glass without touching it (45 degree underside, no supports), optional corner bumpers
 (solid or hollow, with an adjustable angular coverage) and optional back and side patterns (holes or engraved).
 Everything runs in the browser; the user downloads one STL (already in print pose: back on the bed, opening up).
@@ -151,27 +151,27 @@ Material: TPU 95A recommended. The lip has to flex over the phone, so rigid PLA/
 All parameters are optional (missing = default). Values out of range are clamped; unknown or invalid
 parameters are ignored (the page shows a small notice). All sizes are millimetres.
 
-Supported models (`model=`): `iphone-12-mini` (iPhone 12 mini, MagSafe), `iphone-xr` (iPhone XR), `iphone-14-pro` (iPhone 14 Pro, MagSafe). Short forms like `xr`, `12mini` or `14pro` are accepted.
+Supported models (`model=`): `iphone-12-mini` (iPhone 12 mini, MagSafe), `iphone-xr` (iPhone XR), `iphone-14-pro` (iPhone 14 Pro, MagSafe), `iphone-17-pro-max` (iPhone 17 Pro Max, MagSafe, USB-C, Camera Control). Short forms like `xr`, `12mini`, `14pro` or `17promax` are accepted.
 More phones are added as entries in `src/phone-case/phones.js`.
 
 #### Parameters
 
 | name | meaning | min..max | default |
 |------|---------|----------|---------|
-| model | phone model id | iphone-12-mini, iphone-xr or iphone-14-pro | iphone-12-mini |
+| model | phone model id | iphone-12-mini, iphone-xr, iphone-14-pro or iphone-17-pro-max | iphone-12-mini |
 | wall | side wall thickness | 1..3 | 1.6 |
 | back | back plate thickness (flat). With protectCamera on the effective back is raised to cameraTop - clearance + cameraRecess if that is more (12 mini: MagSafe allows 2.1 or less; the page warns above) | 0.8..4 | 1.4 |
 | clearance | gap between phone and case on every side (TPU 0.2-0.3, rigid 0.4+) | 0.1..1 | 0.3 |
 | lip | lip top height above the glass (raised automatically if too low for the support-free chamfer; never covers the glass) | 0.6..3 | 1.2 |
 | topRound | rounding of the two top edges of the lip: the outer one, and the one facing the screen (an elliptic slope that keeps the lip height and the hook) | 0..2 | 1 |
 | cameraMargin | camera opening margin around the camera plateau | 0.3..2 | 1 |
-| protectCamera | 1/0: thicken the whole back (still flat, prints back-down without supports) so the highest point of the camera (lens glass on the 12 mini 1.51 mm, turret on the XR 1.56 mm, lens glass on the 14 Pro 4.18 mm: there the back becomes about 4.3 mm) ends up cameraRecess below the outer back face | 1 or 0 | 1 |
-| cameraRecess | how far the camera sits below the outer back face (protectCamera). On the 12 mini a deeper recess can push the back over 2.1 mm and weaken MagSafe; on the 14 Pro the protected back is always over 2.1 mm: your choice | 0..1.5 | 0.4 |
+| protectCamera | 1/0: thicken the whole back (still flat, prints back-down without supports) so the highest point of the camera (lens glass on the 12 mini 1.51 mm, turret on the XR 1.56 mm, lens glass on the 14 Pro 4.18 mm: there the back becomes about 4.3 mm; on the 17 Pro Max the full-width camera plateau, 2.55 mm, gets its own pocket in the case, and the lens glass, 4.43 mm, sets the back to about 4.5 mm, about 2 mm over the plateau) ends up cameraRecess below the outer back face | 1 or 0 | 1 |
+| cameraRecess | how far the camera sits below the outer back face (protectCamera). On the 12 mini a deeper recess can push the back over 2.1 mm and weaken MagSafe; on the 14 Pro and 17 Pro Max the protected back is always over 2.1 mm: your choice | 0..1.5 | 0.4 |
 | buttons | `cover` (the case wall rests just above volume and side buttons, with a bump, and they are pressed through it; for TPU; the silent switch is always cut out) or `cutout` (open slots; the buttons stay recessed in the wall, hard to press) | cover or cutout | cover |
 | buttonGap | covers: air between the top of each button and the inside of the cover (0 = touching) | 0..1 | 0.1 |
 | switchMargin | ring/silent switch opening (always cut, also with covers): how far it reaches past the switch along the side and across the thickness; larger = easier to flip with a fingertip. Stops 1 mm before the next button opening and 0.4 mm inside the back face and the glass plane (the info JSON says when it was limited) | 0.2..4 | 0.5 |
 | buttonMargin | cutout margin around each button | 0.2..1.5 | 0.5 |
-| portPillars | posts beside the port: width of the two posts that close the bottom opening on each side of the Lightning port, tying the back to the lip; they may cover the two screws and narrow by themselves to stay 0.3 mm from the microphone / speaker holes (0 = open slot) | 0..3 | 3 |
+| portPillars | posts beside the port: width of the two posts that close the bottom opening on each side of the Lightning / USB-C port, tying the back to the lip; they may cover the two screws and narrow by themselves to stay 0.3 mm from the microphone / speaker holes (0 = open slot) | 0..3 | 3 |
 | portClearance | posts beside the port: free room between the port opening and each post, for the cable plug | 0.5..3 | 2 |
 | grille | speaker and microphone openings: `holes` (one opening with an arched top per hole and thin posts in between, so no long bridge sags when printing back-down; the posts can be cut away) or `slot` (one long slot per row) | holes or slot | holes |
 | bumper | corner bumpers: how far the four corners stick out past the side wall (0 = none); with hollow bumpers this is also the width of the air chamber | 0..6 | 4 |

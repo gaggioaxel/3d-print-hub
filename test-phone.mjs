@@ -5,7 +5,7 @@
 // printable 45 deg undercut, and the phoneBody matches Apple's tabulated corner & section profiles.
 // Also checks the URL/config/info helpers. Run: node test-phone.mjs
 import Module from 'manifold-3d';
-import { buildModel, derive, sanitize, DEFAULTS, LIMITS, PHONES, PHONE_IDS, BACK_PATTERNS, SIDE_PATTERNS } from './src/phone-case/geometry.js';
+import { buildModel, derive, sanitize, DEFAULTS, LIMITS, PHONES, PHONE_IDS, BACK_PATTERNS, SIDE_PATTERNS, isPort, isAlwaysOpen } from './src/phone-case/geometry.js';
 import { buildInfo, buildSchema, buildSTL, parseUrl, resolveConfig, buildShareUrl, decodeConfig, encodeConfig } from './src/phone-case/info.js';
 import { phoneCasePrompt } from './src/phone-case/prompt.js';
 import { measureCorner } from './src/phone-case/measure.js';
@@ -74,6 +74,23 @@ const APPLE = {
       { xCenter: 29.755, yCenter: 15.77, w: 8.01, h: 8.18, r: 2.4, coneDeg: 90 },
     ],
   },
+  // iphone-17-pro-max.pdf: only the labelled values (detail corner, detail section, z = 4.375 + Apple z).
+  'iphone-17-pro-max': {
+    W: 77.98, H: 163.43, D: 8.75, widestZ: 4.375, inset: 1.2, activeAreaInset: 2.56, diag: 3.8, rCorner: 19.43,
+    corner: [[0, 19.43], [0.04, 13.9], [0.92, 8.46], [3.8, 3.8], [8.46, 0.92], [13.9, 0.04], [19.43, 0]],
+    section: [
+      [3.79, 0], [2.35, 0.025], [0.97, 0.365], [0.17, 1.515], [0, 2.935],
+      [0.01, 5.875], [0.15, 7.365], [0.9, 8.615], [1.2, 8.665], [2.61, 8.75],
+    ],
+    camera: { x0: 5.02, y0: 5.02, w: 67.94, h: 37.93, cornerRadius: 9.5 },
+    flash: { x: 13.82, y: 13.82, diameter: 6.8 },
+    mic: { x: 13.82, y: 23.99, diameter: 1.15 },
+    frontKeepouts: [
+      { xCenter: 38.99, yCenter: 1.375, w: 28.85, h: 0.45, r: 0.225, coneDeg: 0 },
+      { xCenter: 39.0, yCenter: 7.91, w: 19.74, h: 5.12, r: 2.55, coneDeg: 104 },
+      { xCenter: 24.93, yCenter: 10.76, w: 5.55, h: 1.4, r: 0.7, coneDeg: 120 },
+    ],
+  },
 };
 
 const lo = (k) => LIMITS[k][0], hi = (k) => LIMITS[k][1];
@@ -115,6 +132,7 @@ const COMBOS = [
   ['engraved griffin', { backArt: 'griffin', artWidth: 54 }],
   ['engraved griffin, widest', { backArt: 'griffin', artWidth: 70 }],
   ['engraved dog upright 72', { backArt: 'dog', artWidth: 72 }],
+  ['engraved eyesweb', { backArt: 'eyesweb', artWidth: 50 }],
   ['engraved dog lying, widest, shifted down (edge cut off)', { backArt: 'dog', artRotate: '0', artWidth: 75, artY: -10 }],
   ['engraved portrait turned 270', { backArt: 'portrait', artRotate: '270' }],
   ['hook no sensor relief', { lipOverlap: 0.8, sensorRelief: false }],
@@ -473,7 +491,9 @@ function check(name, params) {
   ok(gap >= c - 0.02 && gap <= c + 0.02, `${tag}: mesh minGap ${gap.toFixed(4)} vs clearance ${c}`);
   // Independent flat-back & straight-side clearance probe from sliced mesh (when no pattern occupies that exact spot)
   if (p.backPattern === 'none' && p.sidePattern === 'none') {
-    const midY = sliceAxis(cs, 'y', -25); // [x, z] well below buttons & camera
+    // [x, z] well below buttons & camera (on the 17 Pro Max y = -25 crosses the Camera Control opening: go lower)
+    const yMid = ph.buttons.some((b) => Math.abs(H / 2 - (b.y0 + b.y1) / 2 + 25) < (b.y1 - b.y0) / 2 + 15) ? -H / 2 + 30 : -25;
+    const midY = sliceAxis(cs, 'y', yMid);
     const sideHit = Math.min(...midY.map((poly) => rayPolyHit(poly, [ref.W / 2, zs + ref.widestZ], [1, 0])));
     const backHit = Math.min(...midY.map((poly) => rayPolyHit(poly, [0, zs], [0, -1])));
     ok(sideHit >= c - 0.02 && sideHit <= c + 0.02, `${tag}: side wall clearance ${sideHit.toFixed(4)} vs ${c}`);
@@ -573,7 +593,8 @@ function check(name, params) {
     const plain = buildModel(wasm, { ...params, backArt: 'none' });
     const at = (z) => { const q = plain.case.slice(z).subtract(cs.slice(z)); return q; };
     const depth = Math.min(p.artDepth, d.back - 0.6);
-    ok(at(0.05).area() > 200, `${tag}: artwork is missing`);
+    // (the eyesweb logo is three thin arcs and a dot: about 130 mm2 of grooves at 50 mm, the pictures 200+)
+    ok(at(0.05).area() > (p.backArt === 'eyesweb' ? 100 : 200), `${tag}: artwork is missing`);
     ok(at(depth + 0.02).area() < 0.01, `${tag}: artwork deeper than ${depth}`);
     ok(at(0.05).offset(-1.6, 'Round', 2, 16).area() < 0.01, `${tag}: artwork groove wider than 3.2 mm (unsupported roof)`);
     ok(cs.genus() === plain.case.genus() && cs.decompose().length === plain.case.decompose().length, `${tag}: artwork changes the topology`);
@@ -620,7 +641,7 @@ function check(name, params) {
     const z0 = zs + b.zCenter - b.zSize / 2, z1 = zs + b.zCenter + b.zSize / 2;
     const edge = sgn * W / 2;
     const ex = (a, bb2) => (sgn < 0 ? [edge - bb2, edge - a] : [edge + a, edge + bb2]);
-    const covered = cover && b.name !== 'ring-silent';
+    const covered = cover && !isAlwaysOpen(b);
     const [xa, xb] = ex(-0.2, b.protrusion);
     const sh = 0.15; // slot ends are rounded: probe the button body without its corners
     ok(probe(model, box(xa, xb, y0 + sh, y1 - sh, z0 + sh, z1 - sh)) < 0.01, `${tag}: button ${b.name} volume blocked`);
@@ -663,7 +684,31 @@ function check(name, params) {
     if (nb) ok(probe(model, box(xa, xb, H / 2 - (nbEdge - 0.15), H / 2 - (expY1 + 0.15), zs + expZ0 + 0.3, zs + expZ1 - 0.3)) > 0.05, `${tag}: no wall left between the switch opening and ${nb.name}`);
   }
 
-  // Bottom: Lightning keepout (stadium) and speaker/mic slots, open everywhere except where the posts beside the
+  // Always-open keepouts (Camera Control): the full keepout (length x height, clamped 0.4 mm inside the faces) is open
+  // right through the wall, whatever the buttons mode.
+  for (const b of ph.buttons.filter((q) => q.keepout)) {
+    const k = (d.keepoutCuts || []).find((q) => q.name === b.name), sgn = b.side === 'left' ? -1 : 1, yc = (b.y0 + b.y1) / 2;
+    const expZ0 = Math.max(b.zCenter - b.keepout.height / 2, 0.4), expZ1 = Math.min(b.zCenter + b.keepout.height / 2, D - 0.4);
+    ok(k && Math.abs(k.y0 - (yc - b.keepout.length / 2)) < 1e-9 && Math.abs(k.y1 - (yc + b.keepout.length / 2)) < 1e-9 && Math.abs(k.z0 - expZ0) < 1e-9 && Math.abs(k.z1 - expZ1) < 1e-9, `${tag}: ${b.name} keepout extent`);
+    if (!k) continue;
+    const edge = sgn * W / 2, reach = d.sideOut + p.bumper + 0.5, rr = Math.min(k.r, (k.z1 - k.z0) / 2) + 0.05;
+    const [xa, xb] = sgn < 0 ? [edge - reach, edge + 0.1] : [edge - 0.1, edge + reach];
+    ok(probe(model, box(xa, xb, H / 2 - k.y1 + rr, H / 2 - k.y0 - rr, zs + k.z0 + 0.05, zs + k.z1 - 0.05)) < 0.01, `${tag}: ${b.name} keepout blocked`);
+    ok(probe(model, box(xa, xb, H / 2 - k.y1 + 0.05, H / 2 - k.y0 - 0.05, zs + (k.z0 + k.z1) / 2 - 0.2, zs + (k.z0 + k.z1) / 2 + 0.2)) < 0.01, `${tag}: ${b.name} keepout shorter than ${b.keepout.length}`);
+  }
+
+  // Camera plateau (17 Pro Max): the case keeps the clearance around the plateau and leaves its pocket empty.
+  if (ph.plateau) {
+    const h = ph.plateau.height, big = 1000;
+    const band = Manifold.cube([big, big, big]).translate([-big / 2, H / 2 - ph.plateau.bottom, -big / 2]);
+    const plat = body.translate([0, 0, -h]).intersect(band);
+    const pg = csFit.minGap(plat, c + 1);
+    ok(pg >= c - 0.02, `${tag}: camera plateau gap ${pg.toFixed(4)} < clearance ${c}`);
+    ok(probe(model, box(-10, 10, H / 2 - ph.plateau.bottom + 0.1, H / 2 - ph.plateau.bottom + 3, zs - h + 0.05, zs - 0.05)) < 0.01, `${tag}: camera plateau pocket filled`);
+    band.delete(); plat.delete();
+  }
+
+  // Bottom: Lightning / USB-C keepout (stadium) and speaker/mic slots, open everywhere except where the posts beside the
   // port stand (those are checked on their own below).
   const yA = -H / 2 - d.sideOut - 0.5, yB = -H / 2 + 0.2;
   const posts = d.portPillars ? d.portPillars.posts : [];
@@ -674,12 +719,12 @@ function check(name, params) {
   };
   const probeFree = (x0, x1, z0, z1) => freeX(x0, x1).reduce((sum, [a, b]) => sum + probe(model, box(a, b, yA, yB, z0, z1)), 0);
   for (const b of ph.bottom) {
-    if (b.name === 'lightning') {
+    if (isPort(b)) {
       const R = b.cornerRadius;
       const x = b.xCenter - W / 2;
       const a = probeFree(x - (b.width / 2 - R), x + (b.width / 2 - R), zs + b.zCenter - b.height / 2, zs + b.zCenter + b.height / 2);
       const bar = probeFree(x - b.width / 2, x + b.width / 2, zs + b.zCenter - 1, zs + b.zCenter + 1);
-      ok(a < 0.01 && bar < 0.01, `${tag}: lightning keepout blocked (${a.toFixed(2)}, ${bar.toFixed(2)})`);
+      ok(a < 0.01 && bar < 0.01, `${tag}: ${b.name} keepout blocked (${a.toFixed(2)}, ${bar.toFixed(2)})`);
     } else if (p.grille === 'holes' && b.holes) {
       // One opening per hole (round top, so no long bridge), solid posts between neighbouring holes.
       const zc = zs + b.zCenter, hr = b.holeDia / 2 - 0.05;
@@ -917,7 +962,7 @@ function check(name, params) {
       ok(hit(wallBox(b.side, H / 2 - b.y1 - gb, H / 2 - b.y0 + gb, zs + b.zCenter - b.zSize / 2 - gb, zs + b.zCenter + b.zSize / 2 + gb)) < 0.01, `${tag}: pattern near button ${b.name}`);
     }
     for (const b of ph.bottom) {
-      const [xa, xb, zc, zh] = b.name === 'lightning' ? [b.xCenter - W / 2 - b.width / 2, b.xCenter - W / 2 + b.width / 2, b.zCenter, b.height] : [b.x0 - W / 2, b.x1 - W / 2, b.zCenter, b.height];
+      const [xa, xb, zc, zh] = isPort(b) ? [b.xCenter - W / 2 - b.width / 2, b.xCenter - W / 2 + b.width / 2, b.zCenter, b.height] : [b.x0 - W / 2, b.x1 - W / 2, b.zCenter, b.height];
       ok(hit(wallBox('bottom', xa - gb, xb + gb, zs + zc - zh / 2 - gb, zs + zc + zh / 2 + gb)) < 0.01, `${tag}: pattern near port ${b.name}`);
     }
     for (const sgn of [-1, 1]) {
@@ -1000,7 +1045,8 @@ const round2 = (v) => Math.round(v * 100) / 100;
 let worst = 0;
 for (const id of PHONE_IDS) for (const [name, extra] of COMBOS) worst = Math.max(worst, check(name, { ...BASE, ...extra, model: id }));
 // 600: the rounded lip opening and the per-hole grille add ~60-80 ms on the heaviest pattern configurations.
-ok(worst < 600, `build time ${Math.round(worst)} ms`);
+// The 17 Pro Max is the biggest phone and carries the extra plateau pocket: its builds are the slowest.
+ok(worst < 900, `build time ${Math.round(worst)} ms`);
 console.log(`slowest build ${Math.round(worst)} ms`);
 
 // ----- sanitize / URL / config / info helpers -----
@@ -1082,9 +1128,9 @@ for (const id of PHONE_IDS) {
     for (const extra of [{}, { portClearance: 3 }, { portPillars: 1.2 }, { portPillars: 0 }]) {
       const tag = `port posts ${id} ${JSON.stringify(extra)}`;
       const m = buildModel(wasm, { model: id, ...extra });
-      const d = m.dims, pp = d.portPillars, p = d.p, port = d.ph.bottom.find((b) => b.name === 'lightning');
+      const d = m.dims, pp = d.portPillars, p = d.p, port = d.ph.bottom.find(isPort);
       const xc = (port.opening[0] + port.opening[1]) / 2 - d.W / 2, half = (port.opening[1] - port.opening[0]) / 2;
-      const yw = -d.H / 2 - d.sideOut / 2, z = d.zShift + port.zCenter, zHole = d.zShift + d.ph.bottom.find((b) => b.name !== 'lightning').zCenter;
+      const yw = -d.H / 2 - d.sideOut / 2, z = d.zShift + port.zCenter, zHole = d.zShift + d.ph.bottom.find((b) => !isPort(b)).zCenter;
       for (let dx = -half - p.portClearance + 0.15; dx <= half + p.portClearance - 0.15; dx += 0.5) ok(!probe(m.case, xc + dx, yw, z), `${tag}: material ${dx.toFixed(2)} mm from the port centre, inside the plug room`);
       for (const hx of port.nearestHoles) ok(!probe(m.case, hx - d.W / 2, yw, zHole), `${tag}: hole at ${hx} covered`);
       if (p.portPillars > 0) {

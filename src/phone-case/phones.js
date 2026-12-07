@@ -89,7 +89,7 @@ export const PHONES = {
       // Bottom view x list (sheet 2): 17.78 21.49 (bottom mic 1 holes) | 25.71 screw | 27.89 .. 36.33 port opening |
       // 38.50 screw | 42.73 .. 50.94 (4 speaker holes). Screws dia 1.50, holes dia 1.45 (detail C shows the screws
       // as the two crossed circles either side of the port, inside the keepout).
-      { name: 'lightning', xCenter: 32.11, width: 13.65, zCenter: 3.69, height: 6.85, cornerRadius: 3.4,
+      { name: 'lightning', port: true, xCenter: 32.11, width: 13.65, zCenter: 3.69, height: 6.85, cornerRadius: 3.4,
         opening: [27.89, 36.33], openingHeight: 2.7, screws: [25.71, 38.5], screwDia: 1.5, nearestHoles: [21.49, 42.73], holeDia: 1.45 },
       // holes: centres of the round holes (dia 1.45) from the bottom-view x list; x0/x1 = old slot extent (with the screw).
       { name: 'mic-left', x0: 16.9, x1: 28.8, zCenter: 3.69, height: 1.45, holes: [17.78, 21.49], holeDia: 1.45 },
@@ -198,7 +198,7 @@ export const PHONES = {
       // 12 ports dia 1.45: six on each side of the connector; x from the left edge (front view).
       // Left row 14.48 .. 27.21 (microphone side), right row 48.52 .. 61.24 (speaker). Screws (dia 1.50) at 31.47 and 44.26;
       // 33.59 .. 42.14 is the port opening (2.80 tall, detail N), same layout as the 12 mini.
-      { name: 'lightning', xCenter: 37.86, width: 13.65, zCenter: 3.75, height: 6.85, cornerRadius: 3.4,
+      { name: 'lightning', port: true, xCenter: 37.86, width: 13.65, zCenter: 3.75, height: 6.85, cornerRadius: 3.4,
         opening: [33.59, 42.14], openingHeight: 2.8, screws: [31.47, 44.26], screwDia: 1.5, nearestHoles: [27.21, 48.52], holeDia: 1.45 },
       // holes: six evenly spaced per row (Apple gives the first and last centre).
       { name: 'mic-left', x0: 13.7, x1: 28.0, zCenter: 4.16, height: 1.45, holes: [14.48, 17.03, 19.57, 22.12, 24.66, 27.21], holeDia: 1.45 },
@@ -319,7 +319,7 @@ export const PHONES = {
       // 29.33 and 42.12. 8 holes dia 1.53: three on the left (microphone 1, labelled 19.11 .. 25.15) and five on
       // the right (speaker + microphone 2, labelled 46.31 .. 56.86), evenly spaced. The bottom view is not drawn
       // to scale (both rows are drawn with the same pitch), so the unlabelled centres are interpolated.
-      { name: 'lightning', xCenter: 35.73, width: 12.59, zCenter: 3.85, height: 6.85, cornerRadius: 3.34,
+      { name: 'lightning', port: true, xCenter: 35.73, width: 12.59, zCenter: 3.85, height: 6.85, cornerRadius: 3.34,
         opening: [31.35, 40.11], openingHeight: 3.01, screws: [29.33, 42.12], screwDia: 1.5, nearestHoles: [25.15, 46.31], holeDia: 1.53 },
       { name: 'mic-left', x0: 18.1, x1: 26.2, zCenter: 3.85, height: 1.53, holes: [19.11, 22.13, 25.15], holeDia: 1.53 },
       { name: 'speaker', x0: 45.3, x1: 57.9, zCenter: 3.85, height: 1.53, holes: [46.31, 48.95, 51.59, 54.22, 56.86], holeDia: 1.53 },
@@ -340,6 +340,141 @@ export const PHONES = {
       bottom: 'high for the connector keepout, opening and the labelled holes; the unlabelled hole centres are interpolated',
     },
   },
+
+  'iphone-17-pro-max': {
+    name: 'iPhone 17 Pro Max',
+    sources: [
+      'https://developer.apple.com/download/files/accessories/dimensional-drawings/iphone-17-pro-max.pdf (sheet 1 = PDF page 2, Camera Control = page 3, keep-out cones = page 4, drawing dated 2025-09-09)',
+    ],
+    body: {
+      width: 77.98,
+      height: 163.43,
+      depth: 8.75,
+      cornerRadius: 19.43, // corner extent along each edge, see outlineCorner (the corner is NOT a circular arc)
+      sideProfile: 'flat', // aluminium unibody; flat band on the side, rounder towards the back than towards the front
+      edgeRadius: 0.75, // legacy single-radius approximation; the real one is sectionProfile
+    },
+    // Plan outline of one corner, from Apple's "CORNER PROFILE (ALL FOUR CORNERS)" (detail A, sheet 1).
+    // [u, v] = distance inward from the corner of the bounding box. Apple labels [0,19.43] [0.04,13.90]
+    // [0.92,8.46] [3.80,3.80] and their mirror images (a circle tangent at 19.43 would cross the diagonal at
+    // 5.69). Detail A is drawn to scale: the vector outline on the PDF passes every labelled point within
+    // 0.01 mm, so the unlabelled points (v 16.0, 12.0, 10.0, 6.5, 5.0) were measured on it and averaged with
+    // their mirror image (the traced curve is symmetric about the diagonal to 0.005 mm).
+    outlineCorner: [
+      [0, 19.43], [0.005, 16.0], [0.04, 13.9], [0.17, 12.0], [0.497, 10.0], [0.92, 8.46], [1.79, 6.5], [2.77, 5.0],
+      [3.8, 3.8],
+      [5.0, 2.77], [6.5, 1.79], [8.46, 0.92], [10.0, 0.497], [12.0, 0.17], [13.9, 0.04], [16.0, 0.005], [19.43, 0],
+    ],
+    // Section through the side wall, from Apple's "PROFILE (ALL SIDES)" (detail B, sheet 1).
+    // [inset, z] = how far the surface lies inside the widest plane, and the height above the BACK face.
+    // Apple tabulates it about the mid-plane (faces at -4.38 / +4.38 against a product thickness of 8.75), so
+    // z here = 4.375 + Apple's value, the two face points clamped to 0 and 8.75. NOT symmetric: the back
+    // rounds off over 3.79 mm (labelled [0, -1.44] [0.17, -2.86] [0.97, -4.01] [2.35, -4.35] [3.79, -4.38]),
+    // the front over 2.61 ([0.01, 1.50] [0.15, 2.99] [0.90, 4.24] [1.20, 4.29] [2.61, 4.38]; 2.61 is also
+    // Apple's "EXTERIOR OF HOUSING TO START OF FLAT AREA ON TOP SIDE"). The section is drawn to scale: the
+    // unlabelled points were measured on its vector outline (it passes all labelled points within 0.01 mm).
+    // The side is dead flat from Apple z -1.44 to about +0.95.
+    sectionProfile: {
+      widestZ: 4.375, // mid-plane, inside the flat band; the buttons and ports are centred on it ("4X 4.375")
+      points: [
+        [3.79, 0], [2.35, 0.025], [1.481, 0.154], [0.97, 0.365], [0.56, 0.715], [0.319, 1.101], [0.17, 1.515],
+        [0.081, 2.021], [0.034, 2.574],
+        [0, 2.935], [0, 5.325],
+        [0.01, 5.875], [0.04, 6.548], [0.079, 6.949], [0.15, 7.365], [0.253, 7.725], [0.405, 8.059], [0.644, 8.39],
+        [0.9, 8.615], [1.2, 8.665], [1.752, 8.738], [2.61, 8.75],
+      ],
+    },
+    magsafe: true, // Apple note 8: case thickness on the back 2.1 mm max
+    display: {
+      inset: 1.2, // cover glass 75.58 x 161.03 -> 1.20 mm from the outer edge on all four sides (exact)
+      activeAreaInset: 2.56, // "2.56 ALL AROUND: EXTERIOR OF HOUSING TO DISPLAY ACTIVE AREA" (72.86 x 158.31)
+    },
+    // Front keep-out zones on the glass plane (z = depth), opening upward at coneDeg (detail M, sheet 3; the
+    // positions were checked on the to-scale vector outline). Apple draws the cone sides at 38 deg (camera) and
+    // 30 deg (sensor) from the glass, i.e. full cones of 104 and 120 deg; their bases sit 0.60 / 0.97 above the
+    // glass, here they start at the glass (larger, never smaller).
+    frontKeepouts: [
+      // Receiver / front mic slot at the top edge of the glass: 28.85 wide, 1.15 .. 1.60 from the top, straight up.
+      { xCenter: 38.99, yCenter: 1.375, w: 28.85, h: 0.45, r: 0.225, coneDeg: 0 },
+      // Front camera and forward facing sensors (Dynamic Island): stadium 19.74 x 5.12, R 2.55, centred 7.91 from the top.
+      { xCenter: 39.0, yCenter: 7.91, w: 19.74, h: 5.12, r: 2.55, coneDeg: 104 },
+      // Ambient light sensor: stadium 5.55 x 1.40, R 0.70, centred at (24.93, 10.76).
+      { xCenter: 24.93, yCenter: 10.76, w: 5.55, h: 1.4, r: 0.7, coneDeg: 120 },
+    ],
+    // Camera plateau: unlike the earlier Pro models it spans the whole width. In the top band of the back the
+    // phone is simply 2.55 mm thicker ("BACK PLATE TO CAMERA PLATEAU"): the side band and the back rounding
+    // carry on 2.55 mm further back. On the vector outline the plateau (with the fillet at its foot) ends 47.97
+    // from the top; `bottom` is that, rounded up.
+    plateau: { height: 2.55, bottom: 48.0 },
+    camera: {
+      // The dark glass window on the plateau that holds the lenses, flash, mic and LiDAR (detail D, sheet 1):
+      // measured on the vector outline, x 5.02 .. 72.95 and y 5.02 .. 42.95 (symmetric across the width).
+      // Its corners run 14.40 mm along each edge and cross the diagonal 2.79 mm from the corner: 9.5 is the
+      // largest rounded-rectangle radius that still contains them.
+      x0: 5.02,
+      y0: 5.02,
+      w: 67.94,
+      h: 37.93,
+      cornerRadius: 9.5,
+      protrusion: 2.55, // "BACK PLATE TO CAMERA PLATEAU" (exact)
+      lensProtrusion: 4.43, // + 1.88 "CAMERA PLATEAU TO REAR CAMERA GLASS" (exact)
+      // Apple gives the back view from the left edge as seen from the back: x_front = 77.98 - x_back.
+      lenses: [
+        { x: 63.61, y: 14.37, diameter: 16.2 }, // rear camera 1, back view (14.37, 14.37)
+        { x: 63.61, y: 33.61, diameter: 16.2 }, // rear camera 2, back view (14.37, 33.61)
+        { x: 45.62, y: 23.99, diameter: 16.2 }, // rear camera 3, back view (32.36, 23.99)
+      ],
+      flash: { x: 13.82, y: 13.82, diameter: 6.8 }, // back view (64.16, 13.82)
+      mic: { x: 13.82, y: 23.99, diameter: 1.15 }, // back view (64.16, 23.99)
+      sensor: { x: 13.82, y: 34.16, diameter: 6.65 }, // LiDAR, back view (64.16, 34.16)
+    },
+    buttons: [
+      // Left side (x = 0): centres from the top with half-lengths (2X 3.45 Action button, 4X 5.60 volume), 2.66
+      // tall across the thickness, centred on the mid-plane ("4X 4.375"); all stand 0.45 proud of the side.
+      { name: 'action', side: 'left', y0: 30.83, y1: 37.73, zCenter: 4.375, zSize: 2.66, protrusion: 0.45 },
+      { name: 'volume-up', side: 'left', y0: 42.83, y1: 54.03, zCenter: 4.375, zSize: 2.66, protrusion: 0.45 },
+      { name: 'volume-down', side: 'left', y0: 57.03, y1: 68.23, zCenter: 4.375, zSize: 2.66, protrusion: 0.45 },
+      // SIM tray (left side, centre 127.60 from the top, half-length 8.05) is flush, not a control: not opened.
+      // Right side (x = width): side button centre 55.53 from the top, half-length 8.85, 2.66 tall.
+      { name: 'side-power', side: 'right', y0: 46.68, y1: 64.38, zCenter: 4.375, zSize: 2.66, protrusion: 0.45 },
+      // Camera Control: centre 111.82, half-length 8.55, 3.13 tall, flush with the side (0.00). It is a touch and
+      // pressure sensor: Apple asks for a "typical keepout" free of case material, 25.00 x 8.40 (2X 4.20) R 2.20
+      // measured at the surface, its walls opening outward at 55 deg all around (sheet 2): always cut open.
+      { name: 'camera-control', side: 'right', y0: 103.27, y1: 120.37, zCenter: 4.375, zSize: 3.13, protrusion: 0,
+        keepout: { length: 25.0, height: 8.4, r: 2.2, flareDeg: 55 } },
+    ],
+    bottom: [
+      // USB-C, Apple "recommended connector keepout" (detail C): stadium 12.45 wide x 6.60 tall, R 3.25, centred at
+      // x 38.99 on the mid-plane. Port opening 9.00 wide, 3.12 tall; screws dia 1.50 at 32.06 and 45.91.
+      { name: 'usb-c', port: true, xCenter: 38.99, width: 12.45, zCenter: 4.375, height: 6.6, cornerRadius: 3.25,
+        opening: [34.49, 43.49], openingHeight: 3.12, screws: [32.06, 45.91], screwDia: 1.5, nearestHoles: [26.67, 51.3], holeDia: 1.53 },
+      // 12 ports dia 1.53, all labelled. Left row: 5 speaker ports + bottom mic 2; right row: bottom mic 1 and the rest.
+      { name: 'speaker', x0: 14.4, x1: 27.7, zCenter: 4.375, height: 1.53, holes: [15.41, 17.65, 19.91, 22.16, 24.42, 26.67], holeDia: 1.53 },
+      { name: 'mic-right', x0: 50.3, x1: 63.6, zCenter: 4.375, height: 1.53, holes: [51.3, 53.56, 55.81, 58.07, 60.32, 62.57], holeDia: 1.53 },
+    ],
+    notes: [
+      'Top edge: nothing to open (no holes, no buttons).',
+      'Camera plateau across the whole width (2.55 mm, lens glass 4.43 mm above the back glass): the case has a matching pocket on the inside of the back and an opening for the camera window on the plateau. protectCamera makes the back about 4.5 mm thick, beyond the 2.1 mm MagSafe limit; with protectCamera off the plateau stands proud of a thin back and the case is open over it.',
+      'Camera Control (right side) is always cut open to Apple\'s typical keepout, 25.00 x 8.40 mm with its sides opening at 55 deg; across the thickness the opening stops 0.4 mm short of the back face and the glass so the back and the lip run on unbroken.',
+      'The Action button replaces the ring/silent switch: it is covered like the volume buttons (or cut out).',
+      'Apple: case thickness on the back max 2.1 mm (MagSafe); no magnets on the back except MagSafe; no metal contact; case must not touch the glass. Rear camera / flash / LiDAR keep-out cones above the camera glass are not modelled.',
+      'The SIM tray is on the LEFT side (centre 127.60 from the top), flush, can stay covered.',
+      'The plan corner and the side section come from Apple\'s own tables plus points measured on the to-scale drawing: neither is a circular arc and the section is not symmetric.',
+    ],
+    confidence: {
+      body: 'high: width/height/depth, the plan corner outline and the side section are all tabulated by Apple (extra points measured on the to-scale outline)',
+      display: 'high',
+      camera: 'high for protrusions, lenses, flash, mic, LiDAR; window and plateau extent measured on the to-scale vector outline (Apple gives no dimension)',
+      buttons: 'high (centres, half-lengths, heights across the thickness and protrusion are all labelled; Camera Control keepout from sheet 2)',
+      bottom: 'high (connector keepout, opening, screws and all 12 hole centres are labelled)',
+    },
+  },
 };
 
 export const PHONE_IDS = Object.keys(PHONES);
+
+// The charging port entry of `bottom` (Lightning or USB-C).
+export const isPort = (b) => !!b.port;
+// Side controls that are always cut open, also with button covers: the ring/silent switch (it has to be flipped)
+// and anything with an Apple keepout of its own (Camera Control).
+export const isAlwaysOpen = (b) => b.name === 'ring-silent' || !!b.keepout;

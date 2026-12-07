@@ -1,7 +1,7 @@
 // Environment-independent helpers shared by the browser app (main.js), the prompt and the Node CLI:
 // model info as plain JSON, parameter schema, STL export of a built model, and URL/config encoding.
 // No DOM, no WASM loading here.
-import { DEFAULTS, LIMITS, UNITS, ENUMS, BOOLS, PHONES, PHONE_IDS, BUTTON_STYLES, DENSITY, sanitize, normalizeModel, normalizeEnum, normalizeBool, derive, coverGeometry, mergeRanges, toSTL } from './geometry.js';
+import { DEFAULTS, LIMITS, UNITS, ENUMS, BOOLS, PHONES, PHONE_IDS, BUTTON_STYLES, DENSITY, sanitize, normalizeModel, normalizeEnum, normalizeBool, derive, coverGeometry, mergeRanges, toSTL, isAlwaysOpen } from './geometry.js';
 
 export const NUMERIC_KEYS = Object.keys(LIMITS);
 export const ENUM_KEYS = Object.keys(ENUMS);
@@ -27,11 +27,11 @@ export const DESCRIPTIONS = {
   cameraMargin: 'Margin of the camera opening around the camera plateau',
   protectCamera: 'Thicken the whole back plate (flat, no supports) so the highest point of the camera sits below the outer back face by cameraRecess; the back is then at least cameraTop - clearance + cameraRecess',
   cameraRecess: 'How far the highest point of the camera (lens glass or turret) sits below the outer back face when protectCamera is on',
-  buttons: "Side buttons: 'cover' (the case wall rests just above volume and side buttons, buttonGap of air, with a bump to find them; pressed through, for TPU; the silent switch is always cut out) or 'cutout' (open slots; the buttons stay recessed in the wall)",
+  buttons: "Side buttons: 'cover' (the case wall rests just above volume and side buttons, buttonGap of air, with a bump to find them; pressed through, for TPU; the silent switch and Camera Control are always cut out) or 'cutout' (open slots; the buttons stay recessed in the wall)",
   buttonMargin: 'Margin of the cutouts around each button',
   switchMargin: 'Ring/silent switch opening (always cut, also with button covers): how far it reaches past the switch along the side and across the thickness; larger = easier to flip with a fingertip. Clamped 1 mm short of the next button opening and 0.4 mm inside the back face and the glass plane',
   buttonGap: 'Covers: air between the top of each button and the inside of the cover (0 = touching; near zero so a press reaches the button straight away)',
-  portPillars: 'Posts beside the port: width of the two posts that close the bottom opening on each side of the Lightning port, tying the back to the lip (they may cover the two screws; narrowed automatically to stay clear of the microphone / speaker holes; 0 = open slot)',
+  portPillars: 'Posts beside the port: width of the two posts that close the bottom opening on each side of the Lightning / USB-C port, tying the back to the lip (they may cover the two screws; narrowed automatically to stay clear of the microphone / speaker holes; 0 = open slot)',
   portClearance: 'Posts beside the port: free room between the port opening and each post, for the cable plug',
   bumper: 'Corner bumpers: extra wall thickness at the four corners (0 = none)',
   bumperAngle: 'Corner coverage: angular sweep (degrees) of each corner arc that gets the bumper thickness, centred on the 45 degree diagonal (90 = whole arc, 5 = small pad at the tip); the ends taper smoothly unless bumperEdge is sharp',
@@ -44,8 +44,8 @@ export const DESCRIPTIONS = {
   backPatternDepth: 'Back relief depth (reduced so that at least 0.6 mm of back remains)',
   backPatternSize: 'Back pattern cell size (hole width / diameter / stripe width)',
   backPatternWeb: 'Material between back pattern cells (at least 1.2)',
-  backArt: "Picture engraved on the back as 0.7-1 mm grooves ('none', 'portrait', 'dog' or 'griffin'); prints back-down without supports and replaces the back pattern",
-  artWidth: 'Width of the engraved picture as drawn, before rotating (up to 100; the dog fits the back best at 72, the griffin at 54)',
+  backArt: "Picture engraved on the back as 0.7-1 mm grooves ('none', 'portrait', 'dog', 'griffin' or 'eyesweb'); prints back-down without supports and replaces the back pattern",
+  artWidth: 'Width of the engraved picture as drawn, before rotating (up to 100; the dog fits the back best at 72, the griffin at 54, the eyesweb logo at 50)',
   artRotate: "Turn of the engraved picture, counter-clockwise as seen from the back: 'auto' (the picture's own preferred turn: the dog stands head-up along the phone), '0', '90', '180' or '270'",
   artY: 'Vertical shift of the picture from the middle of the area below the camera (+ = up)',
   artDepth: 'Depth of the engraved grooves (reduced so that at least 0.6 mm of back remains)',
@@ -99,6 +99,9 @@ export function buildInfo(model, warnings = []) {
   if (p.bumperStyle === 'hollow' && p.bumper > 0 && d.bumper.notes.length) warn.push(...d.bumper.notes);
   if (p.bumperStyle === 'hollow' && p.bumper === 0) warn.push('Hollow bumpers need a bumper thickness above 0: nothing was changed.');
   if (d.switchCut?.clamped) warn.push(`Silent switch opening limited to ${r2(d.switchCut.along)} mm along the side and ${r2(d.switchCut.across)} mm across the thickness (asked ${r2(d.switchCut.requested)}): it stops 1 mm before the next button and keeps the back and the screen lip whole.`);
+  for (const k of d.keepoutCuts || []) if (k.clamped) warn.push(`${k.name === 'camera-control' ? 'Camera Control' : k.name} opening: Apple's keepout is ${k.requestedHeight} mm across the thickness; the opening stops 0.4 mm short of the back face and the glass (${k.height} mm) so the back and the screen lip run on unbroken.`);
+  if (d.plateau?.open) warn.push(`The camera plateau (${d.plateau.height} mm) is thicker than the back (${r2(d.back)} mm): the case is open over the whole plateau, only its sides are covered. Turn on protectCamera to cover it.`);
+  else if (d.plateau && d.plateau.skin < 0.6) warn.push(`Only ${d.plateau.skin} mm of back is left over the camera plateau pocket: use a thicker back or turn on protectCamera.`);
   warn.push(...(d.portPillars?.notes || []));
   warn.push(...(d.grille?.notes || []));
   warn.push(...(d.patterns?.warnings || []));
@@ -110,8 +113,10 @@ export function buildInfo(model, warnings = []) {
   const openings = {
     camera: { x0: camera.x0, y0: camera.y0, width: camera.w, height: camera.h, margin: p.cameraMargin },
     buttons: p.buttons === 'cover'
-      ? { style: 'cover', cutouts: ['ring-silent'], covered: ph.buttons.filter((b) => b.name !== 'ring-silent').map((b) => b.name), gapOverButton: Math.min(...(d.covers || []).map((c) => c.gap)), coverThickness: Math.min(...(d.covers || []).map((c) => r2(c.thickness))) }
+      ? { style: 'cover', cutouts: ph.buttons.filter(isAlwaysOpen).map((b) => b.name), covered: ph.buttons.filter((b) => !isAlwaysOpen(b)).map((b) => b.name), gapOverButton: Math.min(...(d.covers || []).map((c) => c.gap)), coverThickness: Math.min(...(d.covers || []).map((c) => r2(c.thickness))) }
       : { style: 'cutout', cutouts: ph.buttons.map((b) => b.name), covered: [] },
+    keepouts: (d.keepoutCuts || []).map((k) => ({ name: k.name, length: k.length, height: k.height, cornerRadius: k.r, flareDeg: k.flareDeg, limited: k.clamped })),
+    plateau: d.plateau ? { height: d.plateau.height, fromTop: d.plateau.bottom, backLeftOver: Math.max(0, d.plateau.skin), open: d.plateau.open } : null,
     switch: d.switchCut ? { margin: p.switchMargin, alongSide: d.switchCut.along, acrossThickness: d.switchCut.across, length: d.switchCut.length, height: d.switchCut.height, limited: d.switchCut.clamped } : null,
     bottom: ph.bottom.map((b) => b.name),
     grille: d.grille ? { style: d.grille.style, rows: d.grille.rows } : null,

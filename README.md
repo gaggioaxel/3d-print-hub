@@ -7,7 +7,7 @@ A hub of browser tools for 3D printing. Everything runs locally in your browser 
 | Tool | Page | What it does |
 |------|------|--------------|
 | Hinged Box | [`/box/`](https://gaggioaxel.github.io/3d-print-hub/box/) | Box with a print-in-place or snap-on hinge, snap latch and compartment insert |
-| Phone Case | [`/phone-case/`](https://gaggioaxel.github.io/3d-print-hub/phone-case/) | Custom-fit protective case for iPhone 12 mini, iPhone XR and iPhone 14 Pro (TPU recommended) |
+| Phone Case | [`/phone-case/`](https://gaggioaxel.github.io/3d-print-hub/phone-case/) | Custom-fit protective case for iPhone 12 mini, iPhone XR, iPhone 14 Pro and iPhone 17 Pro Max (TPU recommended) |
 
 AI: every page has a **Use with AI** button that gives you instructions to paste into ChatGPT, Claude, Gemini or any assistant. Agents can also read [`public/llms.txt`](public/llms.txt) (served as `llms.txt` at the site root).
 
@@ -81,8 +81,8 @@ for the solid geometry). The built page is a single self-contained HTML file tha
 ## Phone Case
 
 A parametric, 3D-printable **protective phone case** fitted to the exact phone: sizes come from Apple's
-dimensional drawings (iPhone 12 mini, iPhone XR, iPhone 14 Pro). Cutouts for the rear camera (kept below the back face by a thicker flat back), the side
-buttons (a wall resting just above the buttons with a bump, pressed through, or open slots) and the Lightning port / speaker, a screen lip that
+dimensional drawings (iPhone 12 mini, iPhone XR, iPhone 14 Pro, iPhone 17 Pro Max). Cutouts for the rear camera (kept below the back face by a thicker flat back), the side
+buttons (a wall resting just above the buttons with a bump, pressed through, or open slots) and the Lightning / USB-C port / speaker (Camera Control on the 17 Pro Max is always left open), a screen lip that
 rises above the glass but never touches it (underside chamfered, no supports), optional corner bumpers (solid or hollow, adjustable coverage) and back/side patterns. The STL comes out
 in print pose: back on the bed, opening up.
 
@@ -103,7 +103,7 @@ The old `cameraRing` parameter was removed (it lifted the case off the bed): unk
 
 | name | meaning | min..max | default |
 |------|---------|----------|---------|
-| `model` | `iphone-12-mini`, `iphone-xr` or `iphone-14-pro` | | `iphone-12-mini` |
+| `model` | `iphone-12-mini`, `iphone-xr`, `iphone-14-pro` or `iphone-17-pro-max` | | `iphone-12-mini` |
 | `wall` | side wall thickness (mm) | 1..3 | 1.6 |
 | `back` | back plate thickness (mm); raised automatically by `protectCamera` when the camera needs more | 0.8..4 | 1.4 |
 | `clearance` | gap to the phone (mm) | 0.1..1 | 0.3 |
