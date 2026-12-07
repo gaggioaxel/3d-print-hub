@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import Module from 'manifold-3d';
 import { DEFAULTS, LIMITS, sanitize, buildModel } from './src/box/geometry.js';
 import * as phone from './src/phone-case/info.js';
-import { sanitize as phoneSanitize, buildModel as buildPhone, LIMITS as PHONE_LIMITS, PHONE_IDS } from './src/phone-case/geometry.js';
+import { sanitize as phoneSanitize, buildModel as buildPhone, LIMITS as PHONE_LIMITS, PHONE_IDS, BOOLS as PHONE_BOOLS } from './src/phone-case/geometry.js';
 import { buildInfo, buildSchema, buildSTL, stlFileNames, resolveConfig, parseUrl, buildShareUrl, NUMERIC_KEYS, BOOLEAN_KEYS } from './src/box/info.js';
 
 const HELP = `Usage: node cli.mjs [options]
@@ -47,7 +47,7 @@ model info as JSON on stdout (with the shareable "url").
 
 Options:
   --model ID          ${PHONE_IDS.join(' | ')} (default iphone-12-mini)
-  --wall --back --clearance --lip --topRound --cameraMargin --cameraRecess --buttonGap --buttonMargin --switchMargin --portPillars --portClearance --bumper --bumperAngle --bumperEdgeAngle --bumperShell --backPatternDepth --backPatternSize --backPatternWeb --patternMargin --sidePatternDepth --sidePatternSize --sidePatternSpacing N   (mm; bumperAngle in degrees)
+  --wall --back --clearance --lip --topRound --cameraMargin --cameraRecess --buttonGap --buttonMargin --switchMargin --controlMargin --portPillars --portClearance --bumper --bumperAngle --bumperEdgeAngle --bumperShell --backPatternDepth --backPatternSize --backPatternWeb --patternMargin --sidePatternDepth --sidePatternSize --sidePatternSpacing N   (mm; bumperAngle in degrees)
   --protectCamera 1|0       thicken the flat back so the camera sits below the back face (default 1)
   --bumperStyle solid|hollow   hollow = closed air pocket in the bumpers (TPU)
   --bumperEdge smooth|sharp    bumper ends: long taper, or a short shoulder (--bumperEdgeAngle 30..90 degrees to the wall)
@@ -56,7 +56,9 @@ Options:
   --buttons cover|cutout    side buttons: wall resting on them with a bump, pressed through (TPU, default), or open slots
   --grille holes|slot      speaker / mic: one arched opening per hole (no sagging bridge, default) or one long slot
   --backArt none|portrait|dog|griffin|eyesweb  engraved picture (--artWidth, --artRotate any angle, --artX / --artY to move it)
-  --artText TEXT          a line of text engraved under the picture (capitals; --textSize, --textGap)
+  --artText TEXT          a line of text engraved under the picture, as typed (--textSize, --textGap)
+  --artText2 TEXT         a second line under the first
+  --cameraRing            17 Pro Max: thin back + a separate raised ring round the camera (second STL), instead of protectCamera
   --config FILE|JSON  params as a JSON file path or inline JSON (CLI flags override it)
   --out DIR           output directory (default: current directory)
   --json              print only the info JSON, write no files
@@ -65,7 +67,7 @@ Options:
 
 Ranges: ${Object.entries(PHONE_LIMITS).map(([k, v]) => `${k} ${v[0]}..${v[1]}`).join(', ')}
 Out-of-range values are clamped, unknown ones ignored (see "warnings" in the output).
-File: phone-case_<model>.stl. Material: TPU 95A recommended.
+Files: phone-case_<model>.stl (+ phone-case_<model>_camera-ring.stl with --cameraRing). Material: TPU 95A recommended.
 Example: node cli.mjs --tool phone-case --model iphone-xr --wall 1.6 --buttons cover --out out/
          node cli.mjs --tool phone-case --bumper 2 --bumperAngle 40 --bumperStyle hollow --backPattern hex --out out/
 `;
@@ -89,7 +91,9 @@ async function runPhone(rest) {
     else if (a === 'config') {
       const t = next();
       try { config = JSON.parse(t.trim().startsWith('{') ? t : readFileSync(t, 'utf8')); } catch (e) { fail(`cannot read config: ${e.message}`); }
-    } else if (phone.KNOWN_KEYS.includes(a) || ['lipHeight', 'button', 'phone', 'bumperThickness', 'camera', 'cameraRing'].includes(a)) query.set(a, next()); // cameraRing was removed: parseUrl reports it as ignored
+    } else if (PHONE_BOOLS.includes(a) && val == null && (i + 1 >= rest.length || rest[i + 1].startsWith('--'))) query.set(a, '1'); // bare flag
+    else if (a.startsWith('no-') && PHONE_BOOLS.includes(a.slice(3))) query.set(a.slice(3), '0');
+    else if (phone.KNOWN_KEYS.includes(a) || ['lipHeight', 'button', 'phone', 'bumperThickness', 'camera'].includes(a)) query.set(a, next());
     else fail(`unknown option --${a}`);
   }
   const parsed = phone.parseUrl(`?${query}`, '');
@@ -106,7 +110,12 @@ async function runPhone(rest) {
     const path = join(opts.out, phone.stlFileName(model.params));
     writeFileSync(path, Buffer.from(phone.buildSTL(model, 'case')));
     info.written = [path];
-    console.error(`wrote ${path}`);
+    if (model.ring) {
+      const ringPath = join(opts.out, phone.ringFileName(model.params));
+      writeFileSync(ringPath, Buffer.from(phone.buildSTL(model, 'ring')));
+      info.written.push(ringPath);
+    }
+    for (const f of info.written) console.error(`wrote ${f}`);
   }
   console.log(JSON.stringify(info, null, 2));
 }

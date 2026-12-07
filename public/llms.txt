@@ -170,6 +170,7 @@ More phones are added as entries in `src/phone-case/phones.js`.
 | buttons | `cover` (the case wall rests just above volume and side buttons, with a bump, and they are pressed through it; for TPU; the silent switch is always cut out) or `cutout` (open slots; the buttons stay recessed in the wall, hard to press) | cover or cutout | cover |
 | buttonGap | covers: air between the top of each button and the inside of the cover (0 = touching) | 0..1 | 0.1 |
 | switchMargin | ring/silent switch opening (always cut, also with covers): how far it reaches past the switch along the side and across the thickness; larger = easier to flip with a fingertip. Stops 1 mm before the next button opening and 0.4 mm inside the back face and the glass plane (the info JSON says when it was limited) | 0.2..4 | 0.5 |
+| controlMargin | Camera Control opening (17 Pro Max; always cut, also with covers): extra room past Apple's keepout (25 x 8.4 mm, ends flaring at 55 deg) along the side and across the thickness; larger = easier to reach with a thumb. Stops 1 mm before the next button opening and 0.4 mm inside the back face and the glass plane (the info JSON says when it was limited) | 0..4 | 0 |
 | buttonMargin | cutout margin around each button | 0.2..1.5 | 0.5 |
 | portPillars | posts beside the port: width of the two posts that close the bottom opening on each side of the Lightning / USB-C port, tying the back to the lip; they may cover the two screws and narrow by themselves to stay 0.3 mm from the microphone / speaker holes (0 = open slot) | 0..3 | 3 |
 | portClearance | posts beside the port: free room between the port opening and each post, for the cable plug | 0.5..3 | 2 |
@@ -188,6 +189,8 @@ More phones are added as entries in `src/phone-case/phones.js`.
 | patternMargin | distance of the patterns from the back edge rounding, the camera opening and the side cut-outs (cells that do not fit are dropped) | 1..10 | 2.5 |
 | sidePattern | `none`, `ribs`, `slots`, `dots`, `chevrons`, `waves` (straight side faces only, between the back rim and the lip, clear of buttons, ports and corners) | enum | none |
 | sidePatternMode | `relief` (engraved) or `through` (holes: only where the cavity wall is straight, so on the 12 mini; the XR is refused with a warning) | through or relief | relief |
+| artText | a line of text engraved under the picture (or alone), kept as typed: upper and lower case, digits, a little punctuation, accents à á â ä on vowels; up to 32 characters | text | empty |
+| artText2 | a second line under the first, same size, centred | text | empty |
 | sidePatternSize | element size: slot/rib width, dot diameter, stripe thickness | 2..12 | 3 |
 | sidePatternSpacing | material between elements | 1.2..8 | 2.5 |
 | sidePatternDepth | relief depth (reduced so that at least 0.6 mm of wall remains) | 0.2..1.2 | 0.6 |
@@ -212,10 +215,10 @@ The page's "Copy link" button produces the short form above.
 - `version`, `ready` (Promise)
 - `getParams()` -> copy of the current params; `setParams(partial, {replace=false})` -> Promise<info>
   (merges, clamps, updates UI and rebuilds immediately); `reset()` -> Promise<info>
-- `getInfo()` -> JSON: model, phone (size, confidence, notes), outer (width, height, thickness), back (requested/effective), lip, camera (recess or sticksOutMm, summary), bumpers, patterns (back/sides summary, estimatedMaterialSaved), openings,
+- `getInfo()` -> JSON: model, phone (size, confidence, notes), outer (width, height, thickness), back (requested/effective), lip, camera (recess or sticksOutMm, summary), bumpers, patterns (back/sides summary; art: picture, rotation, text, cutOffPercent and placement = boxes of the picture and the text, the free area and the room left on each side, in mm seen from the back; estimatedMaterialSaved), openings,
   parts.case (volumeCm3, grams for TPU 1.21 and PLA 1.24 g/cm3), printing, files, params, warnings
 - `schema()` -> limits, defaults and descriptions; enums (model, buttons, bumperEdge, bumperStyle, patterns and modes) and booleans (protectCamera)
-- `getSTL('case'|'phone', {format:'arraybuffer'|'base64'})`, `download()` (case = print pose, on the bed; phone = reference body)
+- `getSTL('case'|'phone', {format:'arraybuffer'|'base64'})`, `setPartMode('case'|'ring'|'phone', 'solid'|'ghost'|'hidden')` (3D view), `download()` (case = print pose, on the bed; phone = reference body; with cameraRing also `getSTL('ring')`, and `download()` saves one zip with the case and ring STLs)
 - `setGhost(bool)` shows or hides the translucent phone in the preview
 - event `phonecase:change` on `window` after every rebuild, `detail` = info
 

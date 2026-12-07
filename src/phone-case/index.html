@@ -87,7 +87,32 @@ aside {
 aside details { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 8px; }
 aside summary { cursor: pointer; color: var(--muted); }
 aside .stats { position: static; box-shadow: none; border: none; padding: 8px 0; max-width: none; background: none; }
-body.section aside { display: none; }
+body.section aside, body.section #asideTab { display: none; }
+/* Drawers hide themselves: they fold onto their title, then slide off the left edge, leaving a tab with their name. */
+.drawer { transition: transform .3s ease, opacity .3s ease; }
+.drawer.tucked { transform: translateX(calc(-100% - 24px)); opacity: 0; pointer-events: none; }
+.fold { display: grid; grid-template-rows: 1fr; transition: grid-template-rows .28s ease, opacity .2s ease; }
+.fold > div { min-height: 0; overflow: hidden; }
+.drawer.folded .fold { grid-template-rows: 0fr; opacity: 0; }
+aside header, .caliper-head { transition: margin-bottom .28s ease; }
+.drawer.folded header, .drawer.folded .caliper-head { margin-bottom: 0; }
+.side-tab {
+  position: absolute; left: 0; z-index: 5; writing-mode: vertical-rl; transform: rotate(180deg) translateX(100%);
+  display: flex; align-items: center; gap: 8px;
+  padding: 14px 7px; border: 1px solid var(--line); border-right: none; border-radius: 10px 0 0 10px; /* rotated: flat side on the screen edge */
+  background: var(--panel); color: var(--text); box-shadow: var(--shadow); font-family: inherit; font-size: 12px; font-weight: 600; line-height: 1; letter-spacing: .02em;
+  cursor: pointer; opacity: 0; pointer-events: none; transition: transform .3s ease, opacity .3s ease;
+}
+.side-tab.dot-tab::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.side-tab svg { flex: none; width: 16px; height: 16px; transform: rotate(180deg); color: var(--accent); }
+.side-tab:hover { color: var(--accent); }
+.side-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.side-tab.shown { transform: rotate(180deg); opacity: 1; pointer-events: auto; }
+#asideTab { top: 14px; }
+#measureTab { top: 50%; translate: 0 -50%; }
+#aiTab { bottom: 14px; opacity: 1; pointer-events: auto; transform: rotate(180deg); }
+.mid-left { position: absolute; left: 14px; top: 50%; translate: 0 -50%; z-index: 4; display: flex; flex-direction: column; align-items: flex-start; max-width: min(340px, calc(100% - 28px)); max-height: calc(100% - 28px); overflow-y: auto; }
+@media (prefers-reduced-motion: reduce) { .drawer, .fold, aside header, .caliper-head, .side-tab { transition: none; } }
 .dots { position: absolute; inset: 0; pointer-events: none; z-index: 3; overflow: hidden; }
 .dot {
   position: absolute; left: 0; top: 0; width: 34px; height: 34px; margin: -17px 0 0 -17px; padding: 0; border: none; background: none;
@@ -107,6 +132,10 @@ body.section aside { display: none; }
 }
 .dot:hover span, .dot:focus-visible span { opacity: 1; }
 .dot:hover { z-index: 2; }
+.zone-tip {
+  position: absolute; left: 0; top: 0; z-index: 3; pointer-events: none; white-space: nowrap; padding: 3px 8px; border-radius: 6px;
+  background: var(--text); color: var(--panel); font-size: 12px; translate: -50% -100%;
+}
 .card {
   position: absolute; right: 14px; top: 50%; transform: translateY(-40%); width: 290px; max-height: 62%; overflow-y: auto; z-index: 6;
   background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); padding: 2px 14px 10px;
@@ -167,8 +196,6 @@ button:hover { border-color: var(--muted); }
 main { position: relative; min-width: 0; background: var(--viewport); }
 #view { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
 .top-right { position: absolute; top: 14px; right: 14px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; z-index: 4; }
-.top-left { position: absolute; left: 14px; top: 14px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; z-index: 4; max-width: min(340px, calc(100% - 28px)); pointer-events: none; }
-.top-left > * { pointer-events: auto; }
 .primary {
   background: var(--accent); color: var(--accent-ink); border: none; font-weight: 650;
   padding: 10px 16px; border-radius: 8px; display: inline-flex; align-items: center; gap: 8px; box-shadow: var(--shadow);
@@ -188,6 +215,15 @@ main { position: relative; min-width: 0; background: var(--viewport); }
   font-size: 12px; color: var(--muted); font-weight: 500;
 }
 .seg button:hover { color: var(--text); }
+.tr-row { display: flex; gap: 6px; }
+.icon-btn { display: inline-flex; align-items: center; justify-content: center; padding: 6px 9px; }
+.icon-btn[aria-expanded="true"] { color: var(--accent); border-color: var(--accent); }
+.vis { display: grid; grid-template-columns: auto auto; gap: 4px 8px; align-items: center;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; box-shadow: var(--shadow); }
+.vis[hidden] { display: none; }
+.vis-row { display: contents; }
+.vis-row[hidden] { display: none; }
+.vis-row > span { font-size: 12px; color: var(--muted); text-align: right; }
 .seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
 .stats {
   background: var(--panel); border: 1px solid var(--line); margin: 0;
@@ -278,7 +314,9 @@ main { position: relative; min-width: 0; background: var(--viewport); }
   aside header { margin-bottom: 6px; }
   .card { left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; transform: none; max-height: 46%; }
   body.card-open .section-bar { display: none; }
-  .top-left { left: 8px; top: auto; bottom: 120px; max-width: calc(100% - 16px); }
+  .mid-left { left: 8px; max-width: calc(100% - 16px); }
+  #asideTab { top: 8px; }
+  #aiTab { bottom: 120px; }
   .top-right { right: 8px; top: 8px; gap: 4px; }
   .primary { padding: 7px 11px; font-size: 12px; }
   .caliper { padding: 6px 8px; font-size: 11px; }
@@ -299,21 +337,24 @@ select, .field input[type=text] {
 </style>
 </head>
 <body>
-<aside>
+<aside id="panel" class="drawer">
   <header>
     <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="6" y="2.5" width="12" height="19" rx="2.6"/><rect x="13" y="4.8" width="3.4" height="3.4" rx="1.4"/><path d="M10.5 19h3"/></svg>
     <div>
       <h1>Phone Case Generator</h1>
-      <p>Fitted to the exact phone, no supports</p>
-      <p><a class="hub-link" href="../">&larr; 3D Print Hub</a></p>
+      <div class="sub fold"><div>
+        <p>Fitted to the exact phone, no supports</p>
+        <p><a class="hub-link" href="../">&larr; 3D Print Hub</a></p>
+      </div></div>
     </div>
   </header>
+  <div class="aside-body fold"><div>
   <section>
     <h2>Phone</h2>
     <select id="model" aria-label="Phone model"></select>
     <p class="hint" id="phoneNote"></p>
   </section>
-  <p class="hint">Click a dot on the model to see that part and its settings.</p>
+  <p class="hint">Click a glowing part of the model to see its settings.</p>
     <div class="row"><button id="reset">Reset to defaults</button><button id="copyLink" title="Copy a link that opens this exact case">Copy link</button></div>
   <details id="more"><summary id="moreSum">Sizes, notes and warnings</summary>
     <dl class="stats" id="stats"></dl>
@@ -321,7 +362,9 @@ select, .field input[type=text] {
     <div class="material"><strong>Material: TPU 95A recommended.</strong> The lip has to flex over the phone, so rigid PLA or PETG cases are hard to fit (and can crack the lip when pushed on): if you must use them, raise the clearance to 0.4 mm or more.</div>
     <p class="note">The STL is ready to print: the back is on the bed and the opening points up, no supports needed. Phone dimensions, corner outlines, and side sections come directly from Apple's tabulated dimensional drawings. The screen lip can hook over the glass edge while keeping vertical room for the glass and a screen protector — verify fit in the section views before printing.</p>
   </details>
+  </div></div>
 </aside>
+<button type="button" class="side-tab dot-tab" id="asideTab" aria-controls="panel" aria-expanded="true" title="Show the settings panel">Phone Case Generator</button>
 <main>
   <canvas id="view"></canvas>
   <svg id="dimOverlay" class="dim-overlay" aria-hidden="true"></svg>
@@ -331,33 +374,56 @@ select, .field input[type=text] {
     <div id="controls"></div>
   </div>
   <div class="overlay" id="loading">Loading geometry engine…</div>
-  <div class="top-left">
+  <div class="mid-left drawer" id="measureDrawer">
     <div class="caliper" id="caliper" aria-live="polite">
       <div class="caliper-head">
         <strong>Measured on the mesh</strong>
         <span class="caliper-meta" id="caliperMeta"></span>
         <button type="button" class="caliper-toggle" id="caliperToggle" aria-expanded="true" title="Collapse or expand calliper">−</button>
       </div>
-      <div class="caliper-body">
+      <div class="caliper-body fold"><div>
         <div class="caliper-grid" id="caliperGrid"></div>
         <div class="caliper-warn" id="caliperWarn" hidden></div>
+      </div></div>
+    </div>
+  </div>
+  <button type="button" class="side-tab dot-tab" id="measureTab" aria-controls="measureDrawer" aria-expanded="true" title="Show the measurements">Measurements</button>
+  <div class="top-right">
+    <button class="primary" id="download" disabled>
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>
+      <span id="downloadLabel">Download STL</span>
+    </button>
+    <div class="tr-row">
+      <button class="ghost icon-btn" id="visToggle" type="button" aria-expanded="false" aria-controls="visPanel" title="Show / hide the parts" aria-label="Show / hide the parts">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+      </button>
+      <button class="ghost" id="fit">Fit view</button>
+    </div>
+    <div class="vis" id="visPanel" hidden>
+      <div class="vis-row"><span>Phone</span>
+        <div class="seg ghost" id="phoneMode" role="group" aria-label="Phone visibility">
+          <button type="button" data-mode="solid" aria-pressed="false">Solid</button>
+          <button type="button" data-mode="ghost" aria-pressed="true">Ghost</button>
+          <button type="button" data-mode="hidden" aria-pressed="false">Hidden</button>
+        </div>
+      </div>
+      <div class="vis-row" id="caseModeRow"><span>Cover</span>
+        <div class="seg ghost" id="caseMode" role="group" aria-label="Cover visibility">
+          <button type="button" data-mode="solid" aria-pressed="true">Solid</button>
+          <button type="button" data-mode="ghost" aria-pressed="false">Ghost</button>
+          <button type="button" data-mode="hidden" aria-pressed="false">Hidden</button>
+        </div>
+      </div>
+      <div class="vis-row" id="ringModeRow" hidden><span>Ring</span>
+        <div class="seg ghost" id="ringMode" role="group" aria-label="Camera ring visibility">
+          <button type="button" data-mode="solid" aria-pressed="true">Solid</button>
+          <button type="button" data-mode="ghost" aria-pressed="false">Ghost</button>
+          <button type="button" data-mode="hidden" aria-pressed="false">Hidden</button>
+        </div>
       </div>
     </div>
   </div>
-  <div class="top-right">
-    <div id="ai"></div>
-    <button class="primary" id="download" disabled>
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>
-      Download STL
-    </button>
-    <button class="ghost" id="downloadPhone" disabled>Download phone STL</button>
-    <div class="seg ghost" id="phoneMode" role="group" aria-label="Phone visibility">
-      <button type="button" data-mode="ghost" aria-pressed="true">Ghost</button>
-      <button type="button" data-mode="solid" aria-pressed="false">Solid</button>
-      <button type="button" data-mode="hidden" aria-pressed="false">Hidden</button>
-    </div>
-    <button class="ghost" id="fit">Fit view</button>
-  </div>
+  <button type="button" class="side-tab" id="aiTab" aria-haspopup="dialog" title="Copy instructions for your AI assistant">Use with AI</button>
   <div class="section-bar" id="sectionBar">
     <div class="section-row" id="sectionOpts" hidden>
       <div class="seg" id="flankGroup" role="group" aria-label="Section flank">
@@ -373,6 +439,14 @@ select, .field input[type=text] {
         <span id="freeDist">Click 2 pts</span>
         <button type="button" id="clearMeasure" hidden>Clear</button>
       </div>
+    </div>
+    <div class="section-row" id="ringRow" hidden>
+      <label class="cut-ctrl">
+        <span>Camera ring</span>
+        <input type="range" id="ringSlider" min="0" max="100" step="1" value="0" aria-label="Camera ring: fitted to lifted out">
+        <output id="ringVal">fitted</output>
+      </label>
+      <button type="button" class="ghost" id="ringPlay" aria-pressed="false">▶ Animate</button>
     </div>
     <div class="section-row">
       <div class="seg" id="viewGroup" role="group" aria-label="View mode">

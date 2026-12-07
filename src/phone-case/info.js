@@ -3,6 +3,7 @@
 // No DOM, no WASM loading here.
 import { DEFAULTS, LIMITS, UNITS, ENUMS, BOOLS, TEXTS, PHONES, PHONE_IDS, BUTTON_STYLES, DENSITY, sanitize, normalizeModel, normalizeEnum, normalizeBool, derive, coverGeometry, toSTL, isAlwaysOpen, autoArtRotate } from './geometry.js';
 import { TEXT_CHARS, TEXT_MAX, normalizeText } from './font.js';
+import { makeZip } from '../shared/zip.js';
 
 export const NUMERIC_KEYS = Object.keys(LIMITS);
 export const ENUM_KEYS = Object.keys(ENUMS);
@@ -28,9 +29,11 @@ export const DESCRIPTIONS = {
   sensorRelief: 'Cut the hook clear of Apple\'s front sensor and receiver keep-out cones at the top of the screen',
   cameraMargin: 'Margin of the camera opening around the camera plateau',
   protectCamera: 'Thicken the whole back plate (flat, no supports) so the highest point of the camera sits below the outer back face by cameraRecess; the back is then at least cameraTop - clearance + cameraRecess',
-  cameraRecess: 'How far the highest point of the camera (lens glass or turret) sits below the outer back face when protectCamera is on',
+  cameraRecess: 'How far the highest point of the camera (lens glass or turret) sits below the outer back face when protectCamera is on, or below the face of the camera ring',
+  cameraRing: 'Phones with a camera plateau across the whole width (iPhone 17 Pro Max): instead of thickening the whole back, a separate raised ring round the camera keeps a table off the lenses. It is a second STL, pushed in from the outside through the open back over the camera, before the phone: a thin collar all round (top, sides and along the camera step) slides between the case wall and the phone with a press fit, a one-layer bump clicks into a groove in the wall, and the phone then presses it against the wall. The case back stays thin. Turns protectCamera off.',
   buttons: "Side buttons: 'cover' (the case wall rests just above volume and side buttons, buttonGap of air, with a bump to find them; pressed through, for TPU; the silent switch and Camera Control are always cut out) or 'cutout' (open slots; the buttons stay recessed in the wall)",
   buttonMargin: 'Margin of the cutouts around each button',
+  controlMargin: 'Camera Control opening (always cut, whatever the buttons mode): extra room past Apple\'s keepout, along the side and across the thickness; larger = easier to reach with a thumb. Stops 1 mm before the next button opening and 0.4 mm inside the back face and the glass (the info JSON says when it was limited)',
   switchMargin: 'Ring/silent switch opening (always cut, also with button covers): how far it reaches past the switch along the side and across the thickness; larger = easier to flip with a fingertip. Clamped 1 mm short of the next button opening and 0.4 mm inside the back face and the glass plane',
   buttonGap: 'Covers: air between the top of each button and the inside of the cover (0 = touching; near zero so a press reaches the button straight away)',
   portPillars: 'Posts beside the port: width of the two posts that close the bottom opening on each side of the Lightning / USB-C port, tying the back to the lip (they may cover the two screws; narrowed automatically to stay clear of the microphone / speaker holes; 0 = open slot)',
@@ -49,13 +52,14 @@ export const DESCRIPTIONS = {
   backArt: "Picture engraved on the back as 0.7-1 mm grooves ('none', 'portrait', 'dog', 'griffin' or 'eyesweb'); prints back-down without supports and replaces the back pattern",
   artWidth: 'Width of the engraved picture as drawn, before rotating (up to 100; the dog fits the back best at 72, the griffin at 54, the eyesweb logo at 50)',
   artRotate: "Turn of the engraved picture in degrees, counter-clockwise as seen from the back, any angle (-180..180). Default 'auto': the picture's own preferred turn (the dog stands head-up along the phone, 90).",
-  artText: 'A line of text engraved under the picture (or on its own without one): capitals, digits and a little punctuation, up to 32 characters; lower case is set in capitals and accents are dropped. Empty = none',
+  artText: 'A line of text engraved under the picture (or on its own without one), kept as typed: upper and lower case, digits, a little punctuation and the accents à á â ä (on any letter; others are dropped), up to 32 characters',
+  artText2: 'A second line of text under the first (same letters and size), up to 32 characters',
   textSize: 'Letter height of the engraved text (the groove is about an eighth of it, 0.5 to 1.2 mm)',
   textGap: 'Gap from the lowest point of the picture to the top of the text',
   artX: 'Horizontal shift of the picture from the middle of the back, as seen from the back (+ = right); the page also has a map to drag it',
   artY: 'Vertical shift of the picture from the middle of the area below the camera (+ = up)',
   artDepth: 'Depth of the engraved grooves (reduced so that at least 0.6 mm of back remains)',
-  patternMargin: 'Distance of the patterns from the back edge rounding, the camera opening and the side cut-outs',
+  patternMargin: 'Distance of the patterns and the picture from the back edge rounding, the camera opening and the side cut-outs; with a picture or text and a back pattern, the solid plate left round each of them',
   sidePattern: "Side pattern on the straight side faces: 'none', 'ribs', 'slots', 'dots', 'chevrons' or 'waves'",
   sidePatternMode: "Side pattern mode: 'through' (holes through the wall, only where the cavity wall is straight, so mostly the 12 mini) or 'relief' (engraved)",
   sidePatternDepth: 'Side relief depth (reduced so that at least 0.6 mm of wall remains)',
@@ -87,6 +91,10 @@ export function buildSchema() {
 export function stlFileName(p) {
   return `phone-case_${p.model}.stl`;
 }
+export const zipFileName = (p) => `phone-case_${p.model}.zip`;
+export function ringFileName(p) {
+  return `phone-case_${p.model}_camera-ring.stl`;
+}
 
 // `model` is the result of buildModel(); warnings = extra messages (clamped URL params, ...).
 export function buildInfo(model, warnings = []) {
@@ -100,7 +108,8 @@ export function buildInfo(model, warnings = []) {
   if (d.lipOverlapClamped) warn.push(`Lip overlap clamped from ${p.lipOverlap} to ${r2(d.lipOverlap)} mm so the hook stays at least 0.3 mm clear of the active display area.`);
   if (p.sensorRelief && d.sensorReliefCut) warn.push('Front sensor relief interrupts the top screen hook over the notch/sensors to keep Apple\'s front keep-out cones clear.');
   if (!p.sensorRelief && d.sensorObstructed) warn.push('Front sensor relief is off: the top lip obstructs Apple\'s front sensor/receiver keep-out cones.');
-  if (!p.protectCamera && d.cameraRecessed < 0) {
+  if (p.cameraRing && !d.ringActive) warn.push(d.plateau ? `The camera ring needs the camera plateau (${d.plateau.height} mm) standing out of the back: use a back under ${r2(d.plateau.height)} mm. No ring was built.` : 'The camera ring is for phones with a camera plateau across the whole width (iPhone 17 Pro Max): no ring was built.');
+  if (!p.protectCamera && d.cameraRecessed < 0 && !d.ringActive) {
     warn.push(`The camera sticks out ${r2(-d.cameraRecessed)} mm beyond the case back, so the lenses can touch a table. Turn on protectCamera or use a back of at least ${r2(d.camTop - d.c + p.cameraRecess)} mm.`);
   }
   if (p.bumperStyle === 'hollow' && p.bumper > 0 && d.bumper.notes.length) warn.push(...d.bumper.notes);
@@ -108,7 +117,7 @@ export function buildInfo(model, warnings = []) {
   const switches = d.openings.filter((o) => o.kind === 'switch'), keepouts = d.openings.filter((o) => o.kind === 'keepout');
   for (const o of switches) if (o.clamped) warn.push(`${cap(o.label)} opening limited to ${r2(o.along)} mm along the side and ${r2(o.across)} mm across the thickness (asked ${r2(o.requested)}): it stops 1 mm before the next button and keeps the back and the screen lip whole.`);
   for (const o of keepouts) if (o.clamped) warn.push(`${cap(o.label)} opening: Apple's keepout is ${o.requestedHeight} mm across the thickness; the opening stops 0.4 mm short of the back face and the glass (${o.height} mm) so the back and the screen lip run on unbroken.`);
-  if (d.plateau?.open) warn.push(`The camera plateau (${d.plateau.height} mm) is thicker than the back (${r2(d.back)} mm): the case is open over the whole plateau, only its sides are covered. Turn on protectCamera to cover it.`);
+  if (d.ringActive) { /* the ring covers what stands out */ } else if (d.plateau?.open) warn.push(`The camera plateau (${d.plateau.height} mm) is thicker than the back (${r2(d.back)} mm): the case is open over the whole plateau, only its sides are covered. Turn on protectCamera to cover it.`);
   else if (d.plateau && d.plateau.skin < 0.6) warn.push(`Only ${d.plateau.skin} mm of back is left over the camera plateau pocket: use a thicker back or turn on protectCamera.`);
   warn.push(...(d.portPillars?.notes || []));
   warn.push(...(d.grille?.notes || []));
@@ -123,7 +132,7 @@ export function buildInfo(model, warnings = []) {
     buttons: p.buttons === 'cover'
       ? { style: 'cover', cutouts: ph.buttons.filter(isAlwaysOpen).map((b) => b.name), covered: ph.buttons.filter((b) => !isAlwaysOpen(b)).map((b) => b.name), gapOverButton: Math.min(...(d.covers || []).map((c) => c.gap)), coverThickness: Math.min(...(d.covers || []).map((c) => r2(c.thickness))) }
       : { style: 'cutout', cutouts: ph.buttons.map((b) => b.name), covered: [] },
-    keepouts: keepouts.map((o) => ({ name: o.name, length: o.length, height: o.height, cornerRadius: o.r, flareDeg: o.flareDeg, limited: o.clamped })),
+    keepouts: keepouts.map((o) => ({ name: o.name, margin: o.margin, length: o.length, height: o.height, cornerRadius: r2(o.r), flareDeg: o.flareDeg, limited: o.clamped })),
     plateau: d.plateau ? { height: d.plateau.height, fromTop: d.plateau.bottom, backLeftOver: Math.max(0, d.plateau.skin), open: d.plateau.open } : null,
     switch: switches.length ? { margin: p.switchMargin, alongSide: switches[0].along, acrossThickness: switches[0].across, length: switches[0].length, height: switches[0].height, limited: switches[0].clamped } : null,
     bottom: ph.bottom.map((b) => b.name),
@@ -152,34 +161,57 @@ export function buildInfo(model, warnings = []) {
       undersideChamferDeg: p.hookAngle,
     },
     camera: {
-      topAboveBackGlass: r2(d.camTop), protected: p.protectCamera && d.cameraRecessed >= p.cameraRecess - 1e-6,
+      topAboveBackGlass: r2(d.camTop), protected: d.ringActive || (p.protectCamera && d.cameraRecessed >= p.cameraRecess - 1e-6),
       recessBelowBackFace: r2(d.cameraRecessed), sticksOutMm: r2(Math.max(0, -d.cameraRecessed)),
-      summary: d.cameraRecessed >= 0 ? `camera recessed by ${r2(d.cameraRecessed)} mm${p.protectCamera ? ' (protected)' : ''}` : `camera sticks out by ${r2(-d.cameraRecessed)} mm`,
+      summary: d.ringActive ? `camera ring: lenses ${r2(d.ring.lensClearance)} mm below its face, which stands ${r2(d.ring.standsOut)} mm out of the back` : d.cameraRecessed >= 0 ? `camera recessed by ${r2(d.cameraRecessed)} mm${p.protectCamera ? ' (protected)' : ''}` : `camera sticks out by ${r2(-d.cameraRecessed)} mm`,
     },
-    bumpers: p.bumper > 0 ? { thickness: p.bumper, coverageDeg: p.bumperAngle, edge: p.bumperEdge, edgeAngleDeg: p.bumperEdge === 'sharp' ? p.bumperEdgeAngle : null, style: d.bumper.style, requestedStyle: p.bumperStyle, shell: d.bumper.style === 'hollow' ? p.bumperShell : null, pocketVolumeCm3: r2(d.bumper.pocketVolume / 1000) } : null,
+    // separate part that locks into the case from the inside (see the printing notes)
+    cameraRing: d.ringActive ? { ...d.ring, file: ringFileName(p) } : null,
+    bumpers: p.bumper > 0 ? { thickness: p.bumper, coverageDeg: p.bumperAngle, edge: p.bumperEdge, edgeAngleDeg: p.bumperEdge === 'sharp' ? p.bumperEdgeAngle : null, style: d.bumper.style, requestedStyle: p.bumperStyle, shell: d.bumper.style === 'hollow' ? p.bumperShell : null, pocketVolumeCm3: r2(d.bumper.pocketVolume / 1000), ...(d.bumper.style === 'hollow' ? { hollowCorners: d.bumper.hollowCorners ?? 4 } : {}) } : null,
     patterns: {
       back: d.patterns.back, sides: d.patterns.sides,
+      art: d.patterns.art ? (({ map, ...a }) => a)(d.patterns.art) : null, // placement included; the map polygons are for the page
       estimatedMaterialSaved: { cm3: r2(d.patterns.savedMm3 / 1000), grams: { tpu: grams(d.patterns.savedMm3 / 1000, DENSITY.tpu), pla: grams(d.patterns.savedMm3 / 1000, DENSITY.pla) } },
     },
     openings,
-    parts: { case: { volumeCm3: r2(vol), grams: { tpu: grams(vol, DENSITY.tpu), pla: grams(vol, DENSITY.pla) } } },
+    parts: {
+      case: { volumeCm3: r2(vol), grams: { tpu: grams(vol, DENSITY.tpu), pla: grams(vol, DENSITY.pla) } },
+      ...(d.ringActive ? { ring: { volumeCm3: d.ring.volumeCm3, grams: { tpu: grams(d.ring.volumeCm3, DENSITY.tpu), pla: grams(d.ring.volumeCm3, DENSITY.pla) } } } : {}),
+    },
     material: { recommended: 'TPU 95A', densityGcm3: DENSITY, note: 'Rigid PLA/PETG cases are hard to fit: the lip does not flex over the phone. Use TPU 95A.' },
     printing: [
       'Print with the back on the bed and the opening up: the STL is already in that orientation, no supports needed.',
       'Material: TPU 95A recommended (flexible, the lip snaps over the phone). Rigid PLA/PETG: increase the clearance and expect a hard fit.',
       'TPU tips: print slowly (20-30 mm/s), retraction minimal, 3 perimeters, 15-20% infill.',
+      ...(d.ringActive ? ['Camera ring: print it face down too (its STL is in that orientation, no supports: the bump on the collar slopes at 45 degrees; the collar is one line thick, so print it with one perimeter and no ironing). Fit it before the phone: from the outside push the collar into the open back over the camera until the bump clicks into the groove all round, then put the phone in, it presses the collar against the wall.'] : []),
     ],
-    files: { case: stlFileName(p) },
+    files: { case: stlFileName(p), ...(d.ringActive ? { ring: ringFileName(p) } : {}), download: d.ringActive ? zipFileName(p) : stlFileName(p) },
     params: JSON.parse(JSON.stringify(p)),
     warnings: warn,
   };
 }
 
-// Binary STL: part 'case' (print pose, on the bed) or 'phone' (reference body, same frame).
+// Binary STL: part 'case' (print pose, on the bed), 'phone' (reference body, same frame) or 'ring' (the camera ring,
+// face down on the bed).
 export function buildSTL(model, part = 'case') {
   if (part === 'case') return toSTL([model.case.getMesh()]);
   if (part === 'phone') return toSTL([model.phone.getMesh()]);
-  throw new Error(`Unknown part "${part}": use 'case' or 'phone'.`);
+  if (part === 'ring') {
+    if (!model.ring) throw new Error('No camera ring in this model: set cameraRing on a phone with a full-width camera plateau.');
+    const onBed = model.ring.translate([0, 0, -model.ring.boundingBox().min[2]]); // face down on the bed
+    const stl = toSTL([onBed.getMesh()]);
+    onBed.delete();
+    return stl;
+  }
+  throw new Error(`Unknown part "${part}": use 'case', 'phone' or 'ring'.`);
+}
+
+// What the Download button saves: the case STL, or with a camera ring one zip holding both STLs.
+export function buildDownload(model) {
+  const p = model.params;
+  if (!model.ring) return { name: stlFileName(p), data: buildSTL(model, 'case'), type: 'model/stl' };
+  const files = [{ name: stlFileName(p), data: buildSTL(model, 'case') }, { name: ringFileName(p), data: buildSTL(model, 'ring') }];
+  return { name: zipFileName(p), data: makeZip(files), type: 'application/zip' };
 }
 
 export function toBase64(buf) {
@@ -215,9 +247,9 @@ export function mergeParams(current, partial = {}, replace = false) {
     if (k in inc && normalizeEnum(k, inc[k]) == null) clamped.push(`${k}: ${JSON.stringify(inc[k])} -> ${params[k]} (allowed ${ENUMS[k].join(', ')})`);
   }
   for (const k of TEXTS) {
-    // capitals and dropped accents are expected; say so only when characters had to go
-    const plain = k in inc ? String(inc[k] ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/\s+/g, ' ').trim() : null;
-    if (plain !== null && plain !== params[k]) clamped.push(`${k}: ${JSON.stringify(inc[k])} -> ${JSON.stringify(params[k])} (letters A-Z, digits and ${TEXT_CHARS.replace(/[A-Z0-9 ]/g, '')}, at most ${TEXT_MAX})`);
+    // extra spaces are expected to go; say so only when characters had to go
+    const plain = k in inc ? String(inc[k] ?? '').normalize('NFC').replace(/\s+/g, ' ').trim() : null;
+    if (plain !== null && plain !== params[k]) clamped.push(`${k}: ${JSON.stringify(inc[k])} -> ${JSON.stringify(params[k])} (letters A-Z and a-z, digits, ${TEXT_CHARS.replace(/[A-Za-z0-9 ]/g, '').replace(/[^\x00-\x7f]/g, '')} and the accents à á â ä on vowels, at most ${TEXT_MAX})`);
   }
   for (const k of BOOLS) {
     if (k in inc && normalizeBool(inc[k]) == null) clamped.push(`${k}: ${JSON.stringify(inc[k])} -> ${params[k]} (allowed true, false)`);

@@ -1,0 +1,234 @@
+{
+  "model": "iphone-17-pro-max",
+  "phone": {
+    "name": "iPhone 17 Pro Max",
+    "width": 77.98,
+    "height": 163.43,
+    "depth": 8.75,
+    "magsafe": true,
+    "confidence": {
+      "body": "high: width/height/depth, the plan corner outline and the side section are all tabulated by Apple (extra points measured on the to-scale outline)",
+      "display": "high",
+      "camera": "high for protrusions, lenses, flash, mic, LiDAR; window and plateau extent measured on the to-scale vector outline (Apple gives no dimension)",
+      "buttons": "high (centres, half-lengths, heights across the thickness and protrusion are all labelled; Camera Control keepout from sheet 2)",
+      "bottom": "high (connector keepout, opening, screws and all 12 hole centres are labelled)"
+    },
+    "notes": [
+      "Top edge: nothing to open (no holes, no buttons).",
+      "Camera plateau across the whole width (2.55 mm, lens glass 4.43 mm above the back glass): the case has a matching pocket on the inside of the back and an opening for the camera window on the plateau. protectCamera makes the back about 4.5 mm thick, beyond the 2.1 mm MagSafe limit; with protectCamera off the plateau stands proud of a thin back and the case is open over it.",
+      "Camera Control (right side) is always cut open to Apple's typical keepout, 25.00 x 8.40 mm with its sides opening at 55 deg; across the thickness the opening stops 0.4 mm short of the back face and the glass so the back and the lip run on unbroken.",
+      "The Action button replaces the ring/silent switch: it is covered like the volume buttons (or cut out).",
+      "Apple: case thickness on the back max 2.1 mm (MagSafe); no magnets on the back except MagSafe; no metal contact; case must not touch the glass. Rear camera / flash / LiDAR keep-out cones above the camera glass are not modelled.",
+      "The SIM tray is on the LEFT side (centre 127.60 from the top), flush, can stay covered.",
+      "The plan corner and the side section come from Apple's own tables plus points measured on the to-scale drawing: neither is a circular arc and the section is not symmetric."
+    ],
+    "sources": [
+      "https://developer.apple.com/download/files/accessories/dimensional-drawings/iphone-17-pro-max.pdf (sheet 1 = PDF page 2, Camera Control = page 3, keep-out cones = page 4, drawing dated 2025-09-09)"
+    ]
+  },
+  "outer": {
+    "width": 81.78,
+    "height": 167.23,
+    "thickness": 15.2,
+    "unit": "mm"
+  },
+  "wallToPhone": 1.9,
+  "backToPhone": 4.83,
+  "back": {
+    "requested": 1.4,
+    "effective": 4.53,
+    "raisedByCameraProtection": true
+  },
+  "lip": {
+    "requested": 1.2,
+    "effective": 1.62,
+    "overlap": 0.6,
+    "screenGap": 0.8,
+    "hookGap": 0.8,
+    "undersideChamferDeg": 55
+  },
+  "camera": {
+    "topAboveBackGlass": 4.43,
+    "protected": true,
+    "recessBelowBackFace": 0.4,
+    "sticksOutMm": 0,
+    "summary": "camera recessed by 0.4 mm (protected)"
+  },
+  "bumpers": {
+    "thickness": 4,
+    "coverageDeg": 90,
+    "edge": "smooth",
+    "edgeAngleDeg": null,
+    "style": "hollow",
+    "requestedStyle": "hollow",
+    "shell": 0.8,
+    "pocketVolumeCm3": 5.52
+  },
+  "patterns": {
+    "back": null,
+    "sides": null,
+    "estimatedMaterialSaved": {
+      "cm3": 0,
+      "grams": {
+        "tpu": 0,
+        "pla": 0
+      }
+    }
+  },
+  "openings": {
+    "camera": {
+      "x0": 5.02,
+      "y0": 5.02,
+      "width": 67.94,
+      "height": 37.93,
+      "margin": 1
+    },
+    "buttons": {
+      "style": "cover",
+      "cutouts": [
+        "camera-control"
+      ],
+      "covered": [
+        "action",
+        "volume-up",
+        "volume-down",
+        "side-power"
+      ],
+      "gapOverButton": 0.1,
+      "coverThickness": 1.35
+    },
+    "keepouts": [
+      {
+        "name": "camera-control",
+        "length": 25,
+        "height": 7.95,
+        "cornerRadius": 2.2,
+        "flareDeg": 55,
+        "limited": true
+      }
+    ],
+    "plateau": {
+      "height": 2.55,
+      "fromTop": 48,
+      "backLeftOver": 1.98,
+      "open": false
+    },
+    "switch": null,
+    "bottom": [
+      "usb-c",
+      "speaker",
+      "mic-right"
+    ],
+    "grille": {
+      "style": "holes",
+      "rows": [
+        {
+          "name": "speaker",
+          "style": "holes",
+          "holes": 6,
+          "opening": [
+            1.74,
+            3.13
+          ],
+          "post": 0.5
+        },
+        {
+          "name": "mic-right",
+          "style": "holes",
+          "holes": 6,
+          "opening": [
+            1.75,
+            3.13
+          ],
+          "post": 0.5
+        }
+      ]
+    },
+    "portPosts": {
+      "width": 3,
+      "clearanceToPort": 2,
+      "roomForPlug": 13
+    },
+    "mergedGroups": []
+  },
+  "parts": {
+    "case": {
+      "volumeCm3": 57.4,
+      "grams": {
+        "tpu": 69.4,
+        "pla": 71.2
+      }
+    }
+  },
+  "material": {
+    "recommended": "TPU 95A",
+    "densityGcm3": {
+      "tpu": 1.21,
+      "pla": 1.24
+    },
+    "note": "Rigid PLA/PETG cases are hard to fit: the lip does not flex over the phone. Use TPU 95A."
+  },
+  "printing": [
+    "Print with the back on the bed and the opening up: the STL is already in that orientation, no supports needed.",
+    "Material: TPU 95A recommended (flexible, the lip snaps over the phone). Rigid PLA/PETG: increase the clearance and expect a hard fit.",
+    "TPU tips: print slowly (20-30 mm/s), retraction minimal, 3 perimeters, 15-20% infill."
+  ],
+  "files": {
+    "case": "phone-case_iphone-17-pro-max.stl"
+  },
+  "params": {
+    "model": "iphone-17-pro-max",
+    "wall": 1.6,
+    "back": 1.4,
+    "clearance": 0.3,
+    "lip": 1.2,
+    "topRound": 1,
+    "lipOverlap": 0.6,
+    "screenGap": 0.8,
+    "hookAngle": 55,
+    "cameraMargin": 1,
+    "cameraRecess": 0.4,
+    "buttonMargin": 0.5,
+    "buttonGap": 0.1,
+    "switchMargin": 0.5,
+    "portPillars": 3,
+    "portClearance": 2,
+    "bumper": 4,
+    "bumperAngle": 90,
+    "bumperEdgeAngle": 80,
+    "bumperShell": 0.8,
+    "backPatternDepth": 0.6,
+    "backPatternSize": 6,
+    "backPatternWeb": 1.6,
+    "artWidth": 56,
+    "artY": 0,
+    "artDepth": 0.6,
+    "patternMargin": 2.5,
+    "sidePatternDepth": 0.6,
+    "sidePatternSize": 3,
+    "sidePatternSpacing": 2.5,
+    "buttons": "cover",
+    "bumperStyle": "hollow",
+    "bumperEdge": "smooth",
+    "grille": "holes",
+    "backArt": "none",
+    "artRotate": "auto",
+    "backPattern": "none",
+    "backPatternMode": "through",
+    "sidePattern": "none",
+    "sidePatternMode": "relief",
+    "protectCamera": true,
+    "sensorRelief": true
+  },
+  "warnings": [
+    "Effective back thickness 4.53 mm is above the 2.1 mm Apple allows for MagSafe (raised by the camera protection): wireless charging and magnets may work poorly (total gap to the phone: 4.83 mm). Camera protection may weaken MagSafe: it is your choice, lower cameraRecess or turn protectCamera off to prefer MagSafe.",
+    "Lip height raised from 1.2 to 1.62 mm: the sloped underside of the hook needs that much room.",
+    "Front sensor relief interrupts the top screen hook over the notch/sensors to keep Apple's front keep-out cones clear.",
+    "Hollow bumper pocket shortened on 2 corners (10 of 112 slices left solid) to stay 0.8 mm clear of openings.",
+    "Camera Control opening: Apple's keepout is 8.4 mm across the thickness; the opening stops 0.4 mm short of the back face and the glass (7.95 mm) so the back and the screen lip run on unbroken."
+  ],
+  "url": "https://gaggioaxel.github.io/3d-print-hub/phone-case/?model=iphone-17-pro-max",
+  "written": [
+    "stl/iphone-17-pro-max/phone-case_iphone-17-pro-max.stl"
+  ]
+}

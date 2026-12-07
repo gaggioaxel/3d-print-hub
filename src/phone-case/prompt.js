@@ -26,7 +26,7 @@ export function phoneParamLines() {
 
 export function phoneSummary(p) {
   const ph = PHONES[p.model];
-  return `${ph.name}, wall ${p.wall}, back ${p.back}, clearance ${p.clearance}, lip ${p.lip}, buttons ${p.buttons}${p.protectCamera ? `, camera protected (recess ${p.cameraRecess})` : ', camera not protected'}${p.bumper ? `, corner bumpers ${p.bumper} over ${p.bumperAngle} deg (${p.bumperStyle}, ${p.bumperEdge === 'sharp' ? `sharp ends at ${p.bumperEdgeAngle} deg` : 'smooth ends'})` : ''}${p.backPattern !== 'none' ? `, back pattern ${p.backPattern} (${p.backPatternMode})` : ''}${p.sidePattern !== 'none' ? `, side pattern ${p.sidePattern} (${p.sidePatternMode})` : ''} (mm)`;
+  return `${ph.name}, wall ${p.wall}, back ${p.back}, clearance ${p.clearance}, lip ${p.lip}, buttons ${p.buttons}${p.cameraRing && ph.plateau && !p.protectCamera ? `, separate camera ring (lenses ${p.cameraRecess} below its face)` : p.protectCamera ? `, camera protected (recess ${p.cameraRecess})` : ', camera not protected'}${p.bumper ? `, corner bumpers ${p.bumper} over ${p.bumperAngle} deg (${p.bumperStyle}, ${p.bumperEdge === 'sharp' ? `sharp ends at ${p.bumperEdgeAngle} deg` : 'smooth ends'})` : ''}${p.backPattern !== 'none' ? `, back pattern ${p.backPattern} (${p.backPatternMode})` : ''}${p.sidePattern !== 'none' ? `, side pattern ${p.sidePattern} (${p.sidePatternMode})` : ''} (mm)`;
 }
 
 export function phoneCasePrompt(p, baseUrl = PHONE_CASE_URL) {
@@ -58,7 +58,7 @@ export function phoneCasePrompt(p, baseUrl = PHONE_CASE_URL) {
     '- The STL is ready to print: back on the bed, opening up, no supports. MagSafe phones (iPhone 12 mini): keep the back at 2.1 mm or less (the page warns above that).',
     '',
     'IF YOU CAN CONTROL A BROWSER',
-    `Open the link, then run in the page: await phoneCase.ready; phoneCase.setParams({model:'iphone-xr', wall:2}) (returns info); phoneCase.getInfo() (sizes, weights, warnings); phoneCase.getSTL('case',{format:'base64'}) returns an STL; phoneCase.download() saves it.`,
+    `Open the link, then run in the page: await phoneCase.ready; phoneCase.setParams({model:'iphone-xr', wall:2}) (returns info); phoneCase.getInfo() (sizes, weights, warnings); phoneCase.getSTL('case',{format:'base64'}) returns an STL; phoneCase.download() saves it (with a camera ring: one zip with the case and the ring STLs).`,
     '',
     'BEFORE PROPOSING A LINK, ASK ME',
     '- Which phone model? Will I print it in TPU or in a rigid filament (PLA/PETG)? Do I want the side buttons covered (cover, pressed through, TPU) or open (cutout)? Do I want the camera protected (thicker back, camera below the back face; on the 12 mini that may weaken MagSafe), corner bumpers (solid or hollow, TPU) and how far around the corner, and a back and/or side pattern (through holes or engraved)?',

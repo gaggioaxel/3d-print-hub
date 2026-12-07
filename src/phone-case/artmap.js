@@ -47,8 +47,9 @@ export function createArtMap({ limits, onMove, onCentre }) {
     params = p;
     if (mapData) map = mapData;
     const art = ARTWORKS[p.backArt] ?? null;
-    wrap.classList.toggle('empty', (!art && !p.artText) || !map);
-    if ((!art && !p.artText) || !map) return;
+    const hasText = !!(p.artText || p.artText2);
+    wrap.classList.toggle('empty', (!art && !hasText) || !map);
+    if ((!art && !hasText) || !map) return;
     const xs = map.outer.map((q) => q[0]), ys = map.outer.map((q) => q[1]);
     const pad = 2, x0 = Math.min(...xs) - pad, x1 = Math.max(...xs) + pad, y0 = Math.min(...ys) - pad, y1 = Math.max(...ys) + pad;
     svg.setAttribute('viewBox', `${(-x1).toFixed(2)} ${(-y1).toFixed(2)} ${(x1 - x0).toFixed(2)} ${(y1 - y0).toFixed(2)}`);

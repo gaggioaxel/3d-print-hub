@@ -1,0 +1,353 @@
+{
+  "model": "iphone-17-pro-max",
+  "phone": {
+    "name": "iPhone 17 Pro Max",
+    "width": 77.98,
+    "height": 163.43,
+    "depth": 8.75,
+    "magsafe": true,
+    "confidence": {
+      "body": "high: width/height/depth, the plan corner outline and the side section are all tabulated by Apple (extra points measured on the to-scale outline)",
+      "display": "high",
+      "camera": "high for protrusions, lenses, flash, mic, LiDAR; window and plateau extent measured on the to-scale vector outline (Apple gives no dimension)",
+      "buttons": "high (centres, half-lengths, heights across the thickness and protrusion are all labelled; Camera Control keepout from sheet 2)",
+      "bottom": "high (connector keepout, opening, screws and all 12 hole centres are labelled)"
+    },
+    "notes": [
+      "Top edge: nothing to open (no holes, no buttons).",
+      "Camera plateau across the whole width (2.55 mm, lens glass 4.43 mm above the back glass): the case has a matching pocket on the inside of the back and an opening for the camera window on the plateau. protectCamera makes the back about 4.5 mm thick, beyond the 2.1 mm MagSafe limit; with protectCamera off the plateau stands proud of a thin back and the case is open over it.",
+      "Camera Control (right side) is always cut open to Apple's typical keepout, 25.00 x 8.40 mm with its sides opening at 55 deg; across the thickness the opening stops 0.4 mm short of the back face and the glass so the back and the lip run on unbroken.",
+      "The Action button replaces the ring/silent switch: it is covered like the volume buttons (or cut out).",
+      "Apple: case thickness on the back max 2.1 mm (MagSafe); no magnets on the back except MagSafe; no metal contact; case must not touch the glass. Rear camera / flash / LiDAR keep-out cones above the camera glass are not modelled.",
+      "The SIM tray is on the LEFT side (centre 127.60 from the top), flush, can stay covered.",
+      "The plan corner and the side section come from Apple's own tables plus points measured on the to-scale drawing: neither is a circular arc and the section is not symmetric."
+    ],
+    "sources": [
+      "https://developer.apple.com/download/files/accessories/dimensional-drawings/iphone-17-pro-max.pdf (sheet 1 = PDF page 2, Camera Control = page 3, keep-out cones = page 4, drawing dated 2025-09-09)"
+    ]
+  },
+  "outer": {
+    "width": 80.58,
+    "height": 166.03,
+    "thickness": 11.87,
+    "unit": "mm"
+  },
+  "wallToPhone": 1.3,
+  "backToPhone": 1.5,
+  "back": {
+    "requested": 1.2,
+    "effective": 1.2,
+    "raisedByCameraProtection": false
+  },
+  "lip": {
+    "requested": 1.2,
+    "effective": 1.62,
+    "overlap": 0.6,
+    "screenGap": 0.8,
+    "hookGap": 0.8,
+    "undersideChamferDeg": 55
+  },
+  "camera": {
+    "topAboveBackGlass": 4.43,
+    "protected": true,
+    "recessBelowBackFace": -2.93,
+    "sticksOutMm": 2.93,
+    "summary": "camera ring: lenses 1 mm below its face, which stands 3.93 mm out of the back"
+  },
+  "cameraRing": {
+    "standsOut": 3.93,
+    "lensClearance": 1,
+    "plateThickness": 2.83,
+    "size": [
+      80.38,
+      50.4
+    ],
+    "grip": {
+      "sides": [
+        "bottom",
+        "left",
+        "right",
+        "top"
+      ],
+      "collar": 0.45,
+      "bump": 0.2,
+      "collarHeight": 2.55,
+      "bumpAboveBed": 0.5,
+      "lengthMm": 240.57,
+      "wallGrowth": 0
+    },
+    "volumeCm3": 3.79,
+    "file": "phone-case_iphone-17-pro-max_camera-ring.stl"
+  },
+  "bumpers": {
+    "thickness": 1.5,
+    "coverageDeg": 35,
+    "edge": "smooth",
+    "edgeAngleDeg": null,
+    "style": "hollow",
+    "requestedStyle": "hollow",
+    "shell": 0.8,
+    "pocketVolumeCm3": 0.22,
+    "hollowCorners": 4
+  },
+  "patterns": {
+    "back": null,
+    "sides": null,
+    "art": {
+      "name": "eyesweb",
+      "width": 50,
+      "rotation": 0,
+      "depth": 0.6,
+      "areaMm2": 261.07,
+      "at": [
+        0,
+        12
+      ],
+      "cutOffPercent": 0,
+      "text": {
+        "text": "InfoMus\nCasa Paganini",
+        "lines": [
+          "InfoMus",
+          "Casa Paganini"
+        ],
+        "size": 5,
+        "width": 45,
+        "groove": 0.65,
+        "gap": 20
+      },
+      "placement": {
+        "frame": "mm seen from the back: x to the right, y up, 0,0 = middle of the case",
+        "anchor": [
+          0,
+          -10.44
+        ],
+        "centre": [
+          0,
+          -22.44
+        ],
+        "free": {
+          "x": [
+            -32.7,
+            32.7
+          ],
+          "y": [
+            -75.42,
+            30.55
+          ]
+        },
+        "picture": {
+          "x": [
+            -29.27,
+            20.18
+          ],
+          "y": [
+            -34.49,
+            17.51
+          ]
+        },
+        "text": {
+          "x": [
+            -22.82,
+            22.57
+          ],
+          "y": [
+            -69.81,
+            -54.16
+          ]
+        },
+        "room": {
+          "left": 3.43,
+          "right": 10.13,
+          "below": 5.61,
+          "above": 13.04
+        },
+        "textRoom": {
+          "left": 9.88,
+          "right": 10.13,
+          "below": 5.61,
+          "above": 19.67
+        }
+      }
+    },
+    "estimatedMaterialSaved": {
+      "cm3": 0.16,
+      "grams": {
+        "tpu": 0.2,
+        "pla": 0.2
+      }
+    }
+  },
+  "openings": {
+    "camera": {
+      "x0": 5.02,
+      "y0": 5.02,
+      "width": 67.94,
+      "height": 37.93,
+      "margin": 1
+    },
+    "buttons": {
+      "style": "cover",
+      "cutouts": [
+        "camera-control"
+      ],
+      "covered": [
+        "action",
+        "volume-up",
+        "volume-down",
+        "side-power"
+      ],
+      "gapOverButton": 0,
+      "coverThickness": 0.85
+    },
+    "keepouts": [
+      {
+        "name": "camera-control",
+        "margin": 0,
+        "length": 25,
+        "height": 7.95,
+        "cornerRadius": 2.2,
+        "flareDeg": 55,
+        "limited": true
+      }
+    ],
+    "plateau": {
+      "height": 2.55,
+      "fromTop": 48,
+      "backLeftOver": 0,
+      "open": true
+    },
+    "switch": null,
+    "bottom": [
+      "usb-c",
+      "speaker",
+      "mic-right"
+    ],
+    "grille": {
+      "style": "holes",
+      "rows": [
+        {
+          "name": "speaker",
+          "style": "holes",
+          "holes": 6,
+          "opening": [
+            1.74,
+            3.13
+          ],
+          "post": 0.5
+        },
+        {
+          "name": "mic-right",
+          "style": "holes",
+          "holes": 6,
+          "opening": [
+            1.75,
+            3.13
+          ],
+          "post": 0.5
+        }
+      ]
+    },
+    "portPosts": {
+      "width": 3,
+      "clearanceToPort": 2,
+      "roomForPlug": 13
+    },
+    "mergedGroups": []
+  },
+  "parts": {
+    "case": {
+      "volumeCm3": 17.04,
+      "grams": {
+        "tpu": 20.6,
+        "pla": 21.1
+      }
+    },
+    "ring": {
+      "volumeCm3": 3.79,
+      "grams": {
+        "tpu": 4.6,
+        "pla": 4.7
+      }
+    }
+  },
+  "material": {
+    "recommended": "TPU 95A",
+    "densityGcm3": {
+      "tpu": 1.21,
+      "pla": 1.24
+    },
+    "note": "Rigid PLA/PETG cases are hard to fit: the lip does not flex over the phone. Use TPU 95A."
+  },
+  "printing": [
+    "Print with the back on the bed and the opening up: the STL is already in that orientation, no supports needed.",
+    "Material: TPU 95A recommended (flexible, the lip snaps over the phone). Rigid PLA/PETG: increase the clearance and expect a hard fit.",
+    "TPU tips: print slowly (20-30 mm/s), retraction minimal, 3 perimeters, 15-20% infill.",
+    "Camera ring: print it face down too (its STL is in that orientation, no supports: the bump on the collar slopes at 45 degrees; the collar is one line thick, so print it with one perimeter and no ironing). Fit it before the phone: from the outside push the collar into the open back over the camera until the bump clicks into the groove all round, then put the phone in, it presses the collar against the wall."
+  ],
+  "files": {
+    "case": "phone-case_iphone-17-pro-max.stl",
+    "ring": "phone-case_iphone-17-pro-max_camera-ring.stl",
+    "download": "phone-case_iphone-17-pro-max.zip"
+  },
+  "params": {
+    "model": "iphone-17-pro-max",
+    "wall": 1,
+    "back": 1.2,
+    "clearance": 0.3,
+    "lip": 1.2,
+    "topRound": 1,
+    "lipOverlap": 0.6,
+    "screenGap": 0.8,
+    "hookAngle": 55,
+    "cameraMargin": 1,
+    "cameraRecess": 1,
+    "buttonMargin": 1.2,
+    "buttonGap": 0,
+    "switchMargin": 0.2,
+    "controlMargin": 0,
+    "portPillars": 3,
+    "portClearance": 2,
+    "bumper": 1.5,
+    "bumperAngle": 35,
+    "bumperEdgeAngle": 80,
+    "bumperShell": 0.8,
+    "backPatternDepth": 0.6,
+    "backPatternSize": 6,
+    "backPatternWeb": 1.6,
+    "artWidth": 50,
+    "artX": 0,
+    "artY": 12,
+    "artRotate": 0,
+    "artDepth": 0.6,
+    "textSize": 5,
+    "textGap": 20,
+    "patternMargin": 2.5,
+    "sidePatternDepth": 0.6,
+    "sidePatternSize": 3,
+    "sidePatternSpacing": 2.5,
+    "buttons": "cover",
+    "bumperStyle": "hollow",
+    "bumperEdge": "smooth",
+    "grille": "holes",
+    "backArt": "eyesweb",
+    "backPattern": "none",
+    "backPatternMode": "through",
+    "sidePattern": "none",
+    "sidePatternMode": "relief",
+    "protectCamera": false,
+    "sensorRelief": true,
+    "cameraRing": true,
+    "artText": "InfoMus",
+    "artText2": "Casa Paganini"
+  },
+  "warnings": [
+    "Lip height raised from 1.2 to 1.62 mm: the sloped underside of the hook needs that much room.",
+    "Front sensor relief interrupts the top screen hook over the notch/sensors to keep Apple's front keep-out cones clear.",
+    "Camera Control opening: Apple's keepout is 8.4 mm across the thickness; the opening stops 0.4 mm short of the back face and the glass (7.95 mm) so the back and the screen lip run on unbroken."
+  ],
+  "url": "https://gaggioaxel.github.io/3d-print-hub/phone-case/?model=iphone-17-pro-max&wall=1&back=1.2&cameraRecess=1&buttonMargin=1.2&buttonGap=0&switchMargin=0.2&bumper=1.5&bumperAngle=35&artWidth=50&artY=12&textGap=20&backArt=eyesweb&protectCamera=0&cameraRing=1&artText=InfoMus&artText2=Casa%20Paganini",
+  "written": [
+    "stl/iphone-17-pro-max-eyesweb/phone-case_iphone-17-pro-max.stl",
+    "stl/iphone-17-pro-max-eyesweb/phone-case_iphone-17-pro-max_camera-ring.stl"
+  ]
+}

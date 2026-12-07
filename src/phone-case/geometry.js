@@ -30,10 +30,12 @@ export const DEFAULTS = {
   cameraMargin: 1.0, // camera opening is the camera plateau grown by this
   protectCamera: true, // thicken the whole back so the camera ends up below the outer back face
   cameraRecess: 0.4, // how far the highest point of the camera sits below the outer back face (protectCamera)
+  cameraRing: false, // full-width camera plateau (17 Pro Max): a separate raised ring round the camera instead of a thick back
   buttons: 'cover', // 'cover' (wall over the button, pressed through) | 'cutout' (open slot)
   buttonMargin: 0.5, // cutout margin around each button
   buttonGap: 0.1, // covers: air between the top of the button and the inside of the cover (near zero = direct press)
   switchMargin: 0.5, // ring/silent switch: how far its opening extends past the switch, along the side and across the thickness
+  controlMargin: 0, // Camera Control: extra room past Apple's keepout, along the side and across the thickness
   portPillars: 3, // width of the two posts that close the bottom opening either side of the port (0 = open slot)
   portClearance: 2, // free room between the port opening and each post, for cable plugs
   grille: 'holes', // speaker / mic: 'holes' = one arched opening per hole, posts in between (no long bridge to sag) | 'slot'
@@ -54,7 +56,8 @@ export const DEFAULTS = {
   artY: 0, // shift up (+) or down (-) from the middle of the area below the camera
   artRotate: 'auto', // any angle in degrees, counter-clockwise as seen from the back; 'auto' = the picture's own preferred turn
   artDepth: 0.6,
-  artText: '', // a line of text engraved under the picture (capitals; on its own when there is no picture)
+  artText: '', // a line of text engraved under the picture (as typed; on its own when there is no picture)
+  artText2: '', // a second line under the first
   textSize: 5, // its letter height
   textGap: 3, // from the lowest point of the picture to the top of the letters
   patternMargin: 2.5, // distance of the patterns from the edges and from the openings
@@ -79,6 +82,7 @@ export const LIMITS = {
   buttonMargin: [0.2, 1.5, 0.1],
   buttonGap: [0, 1, 0.05],
   switchMargin: [0.2, 4, 0.1],
+  controlMargin: [0, 4, 0.1],
   portPillars: [0, 3, 0.1],
   portClearance: [0.5, 3, 0.1],
   bumper: [0, 6, 0.1],
@@ -118,12 +122,30 @@ export const ENUMS = {
   sidePattern: SIDE_PATTERNS,
   sidePatternMode: PATTERN_MODES,
 };
-export const BOOLS = ['protectCamera', 'sensorRelief'];
-export const TEXTS = ['artText']; // free text, see normalizeText() in font.js
+export const BOOLS = ['protectCamera', 'sensorRelief', 'cameraRing'];
+export const TEXTS = ['artText', 'artText2']; // free text, see normalizeText() in font.js
 
 // Fixed design constants (mm).
 const LIP_BAND = 0.4; // minimum straight band of the lip above the chamfer
 const MIN_BACK_LEFT = 0.6; // relief never leaves less than this of the back plate
+// Camera ring (cameraRing): fits and sizes of the separate part, see buildModel()
+// A thin collar round the plateau band, pressed between the phone and the case wall, with a one-layer click bump.
+const RING_GAP = 0.05; // between the ring's plate and the plateau face (the phone presses on it)
+const RING_FIT = 0.02; // between the collar and the case: a press fit
+const RING_COLLAR = 0.45; // collar thickness: one TPU line
+const RING_BUMP = 0.2; // click bump on the collar's outside, one layer, 45 degree flanks
+const RING_LEDGE = 0.5; // case material under the bump, from the bed
+const RING_TOP_GAP = 0.05; // collar top below the phone's back glass
+const RING_SKIN = 0.6; // case wall left outside the bump's pocket (the wall grows if it is thinner)
+const RING_PLATE_OUT = 0.75; // the plate reaches this far past the collar, so its corners can be rounded
+const RING_CORNER_R = 2.5; // plan radius of the plate's corners (the square ones along the camera step)
+const RING_CHAMFER = 0.6; // 45 degree chamfer round the face that touches the table
+// Heights of the collar (model frame): bump base, collar top, top of its cut in the case.
+function ringHeights(zMin) {
+  // (on a thin back the bump moves down so it stays below the collar's sloped top)
+  const zTopC = -RING_TOP_GAP, zB = Math.min(zMin + RING_LEDGE, zTopC - RING_COLLAR + 0.05 - 2 * RING_BUMP - 0.02);
+  return { zB, zTopC, zCeil: zTopC + RING_FIT };
+}
 const MIN_SIDE_LEFT = 0.6; // ... or of the side wall
 const SHARP_ROUND = 0.5; // chamfer on the outer edge of a sharp bumper shoulder
 const MIN_HOLLOW_CLEAR = 0.8; // hollow bumper: smallest pocket cross-section width
@@ -132,6 +154,7 @@ const COVER_POCKET = 0.3; // pocket margin around a covered button (along it and
 const BUMP = 0.5; // height of the button bump on a cover
 const MIN_WEB = 1.0; // minimum material between adjacent openings (closer ones are merged)
 const SWITCH_Z_KEEP = 0.4; // the switch opening stays this far above the back face and below the glass
+const TEXT_LEAD = 1.7; // engraved text: baseline to baseline of the two lines, in letter heights (room for descenders)
 const ART_LINE = 0.7, ART_HATCH = 1.0, ART_RIB = 0.8; // engraved artwork: groove width, material between contour and hatching
 const PORT_MARGIN = 0.2; // margin around the Lightning / USB-C keepout
 const PILLAR_HOLE_GAP = 0.3, PILLAR_MIN = 0.8; // posts beside the port: distance kept from the nearest grille hole, narrowest post built
@@ -145,6 +168,7 @@ const COS45 = Math.SQRT1_2;
 const CORNER_STEPS = 4; // interpolated points per segment of Apple's corner table
 const MAX_OUTLINE_CHORD = 1.0; // ... but no outline chord shorter than this is split further (sag < 0.02 mm)
 const EDGE_STEP = 6; // sampling step (mm) along the straight edges of the outline
+const PLATEAU_TAPER = 14; // mm below a full-width camera plateau over which the wall round it fades back to the plain wall
 const SECTION_STEPS = 3; // ... and per segment of its side-section table
 const EXT = 1; // how far the face planes are extended inward to give the section polyline an end normal
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -362,6 +386,8 @@ export function sanitize(p = {}) {
   for (const k of Object.keys(ENUMS)) out[k] = normalizeEnum(k, q[k]) ?? DEFAULTS[k];
   for (const k of BOOLS) out[k] = normalizeBool(q[k]) ?? DEFAULTS[k];
   for (const k of TEXTS) out[k] = normalizeText(q[k]);
+  // the ring replaces the thick back on a phone with a full-width camera plateau (elsewhere it is ignored)
+  if (out.cameraRing && PHONES[out.model]?.plateau) out.protectCamera = false;
   return out;
 }
 
@@ -445,12 +471,18 @@ export function derive(params) {
   // Camera plateau across the width (17 Pro Max): a pocket plateau.height + c deep in the inside of the back.
   // What is left of the back over it; at 0 or less the case is open over the whole plateau.
   const plateau = ph.plateau ? { height: ph.plateau.height, bottom: ph.plateau.bottom, skin: round2(back - ph.plateau.height), open: back - ph.plateau.height < 1e-9 } : null;
+  // the separate camera ring needs the plateau standing out of a thin back (see buildModel)
+  const ringActive = !!(p.cameraRing && plateau && plateau.open);
+  // what the ring's collar and its groove take from the back below the plateau step (plan, along y)
+  const ringSlot = ringActive ? Math.max(0, RING_COLLAR + RING_BUMP + RING_FIT - c) : 0;
+  // the wall round the plateau band grows until RING_SKIN is left outside the grip's pocket
+  const ringGrow = ringActive ? round2(Math.max(0, RING_COLLAR + RING_BUMP + RING_FIT + RING_SKIN - (c + wall))) : 0;
   const d = {
     p, ph, W, H, D, r, e, c, wall, back, backRequested: p.back, backRaised, camTop, cameraRecessed, inset, R, sStart, zStart,
     sGlass, sOpen, lipOverlap, lipOverlapRequested: p.lipOverlap, lipOverlapClamped, screenGap: p.screenGap, hookGap,
     zChamfer, lipEff, zTop, hookThickness, roundOut, roundIn, roundInH, K, gapDriven, plateBottom, zMin, zShift: -zMin, sideOut,
-    line, cavityStations, knee, eBack, eFront, zWidest, zFlat0, zFlat1, frontKeepouts, plateau,
-    outer: { width: round2(W + 2 * sideOut), height: round2(H + 2 * sideOut), thickness: round2(zTop - zMin) },
+    line, cavityStations, knee, eBack, eFront, zWidest, zFlat0, zFlat1, frontKeepouts, plateau, ringActive, ringSlot, ringGrow,
+    outer: { width: round2(W + 2 * (sideOut + ringGrow)), height: round2(H + 2 * sideOut + ringGrow), thickness: round2(zTop - zMin) },
     magsafe: !!ph.magsafe,
   };
   d.openings = sideOpenings(d, p); // everything cut, pocketed or kept clear in the side walls
@@ -486,7 +518,7 @@ export function sideOpenings(d, p) {
   for (const side of ['left', 'right']) {
     const list = ph.buttons.filter((b) => b.side === side);
     for (const b of list.filter((q) => q.alwaysOpen === 'keepout')) {
-      const k = keepoutOpening(d, b), g = (d.sideOut + 0.3) * k.flare; // the flared ends, as wide as at the outer face
+      const k = keepoutOpening(d, p, b), g = (d.sideOut + 0.3) * k.flare; // the flared ends, as wide as at the outer face
       out.push({ ...k, kind: 'keepout', face: side, label: featureLabel(b), a: k.y0, b: k.y1, keep: { a: k.y0 - g, b: k.y1 + g, z0: k.z0, z1: k.z1 } });
     }
     for (const sw of list.filter((q) => q.alwaysOpen === 'switch')) {
@@ -546,15 +578,27 @@ function switchOpening(d, p, sw) {
 
 // Opening for a control with an Apple keepout of its own (Camera Control), always cut: keepout.length along the
 // side and keepout.height across the thickness, both measured at the phone's surface, corner radius keepout.r;
-// along the side its ends open outward at keepout.flareDeg from the surface. Across the thickness it stays
-// SWITCH_Z_KEEP above the back face and below the glass (like the switch), so the back and the lip run on.
-function keepoutOpening(d, b) {
-  const k = b.keepout, yc = (b.y0 + b.y1) / 2;
-  const z0 = Math.max(b.zCenter - k.height / 2, SWITCH_Z_KEEP), z1 = Math.min(b.zCenter + k.height / 2, d.D - SWITCH_Z_KEEP);
+// along the side its ends open outward at keepout.flareDeg from the surface. controlMargin grows it all round
+// (never smaller than the keepout): along the side it stops MIN_WEB short of the next button opening, across the
+// thickness it stays SWITCH_Z_KEEP above the back face and below the glass (like the switch), so the back and the
+// lip run on.
+function keepoutOpening(d, p, b) {
+  const k = b.keepout, yc = (b.y0 + b.y1) / 2, m = p.controlMargin || 0;
+  let roomBefore = -Infinity, roomAfter = Infinity;
+  for (const o of d.ph.buttons) {
+    if (o === b || o.side !== b.side) continue;
+    const g = p.buttons === 'cover' ? COVER_POCKET : p.buttonMargin;
+    if (o.y0 >= b.y1) roomAfter = Math.min(roomAfter, o.y0 - g - MIN_WEB);
+    else if (o.y1 <= b.y0) roomBefore = Math.max(roomBefore, o.y1 + g + MIN_WEB);
+  }
+  const k0 = yc - k.length / 2, k1 = yc + k.length / 2;
+  const y0 = Math.min(k0, Math.max(k0 - m, roomBefore)), y1 = Math.max(k1, Math.min(k1 + m, roomAfter));
+  const z0 = Math.max(b.zCenter - k.height / 2 - m, SWITCH_Z_KEEP), z1 = Math.min(b.zCenter + k.height / 2 + m, d.D - SWITCH_Z_KEEP);
   const flare = 1 / Math.tan((k.flareDeg * Math.PI) / 180); // growth of each end per mm away from the phone's side
   return {
-    name: b.name, side: b.side, y0: yc - k.length / 2, y1: yc + k.length / 2, z0, z1, r: k.r, flareDeg: k.flareDeg, flare,
-    length: k.length, height: round2(z1 - z0), requestedHeight: k.height, clamped: z1 - z0 < k.height - 1e-9,
+    name: b.name, side: b.side, y0, y1, z0, z1, r: Math.min(k.r + m, (z1 - z0) / 2 - 0.01), flareDeg: k.flareDeg, flare, margin: m,
+    length: round2(y1 - y0), height: round2(z1 - z0), requestedLength: round2(k.length + 2 * m), requestedHeight: round2(k.height + 2 * m),
+    clamped: z1 - z0 < k.height + 2 * m - 1e-9 || y1 - y0 < k.length + 2 * m - 1e-9,
   };
 }
 
@@ -592,12 +636,20 @@ export function artLayout(art, p, base) {
     low = Infinity;
     for (const loops of Object.values(art.layers)) for (const l of loops) for (const q of l) low = Math.min(low, toMm(q)[1]);
   }
+  // Up to two lines of text, each centred under the anchor, the second TEXT_LEAD letter heights lower.
   let text = null;
-  if (p.artText) {
-    const size = p.textSize, f = size / 6, t = textStrokes(p.artText);
-    const top = low === null ? cy + size / 2 : low - p.textGap;
-    const lines = t.strokes.map((st) => st.map(([u, v]) => [cx - (u - t.width / 2) * f, top - size + v * f]));
-    text = { text: p.artText, lines, size, width: round2(t.width * f), top, groove: round2(clamp(0.13 * size, 0.5, 1.2)) };
+  const rows = [p.artText, p.artText2].filter(Boolean);
+  if (rows.length) {
+    const size = p.textSize, f = size / 6, lead = TEXT_LEAD * size, block = size + (rows.length - 1) * lead;
+    const top = low === null ? cy + block / 2 : low - p.textGap;
+    const lines = [];
+    let width = 0;
+    rows.forEach((row, k) => {
+      const t = textStrokes(row), base = top - size - k * lead;
+      width = Math.max(width, t.width * f);
+      for (const st of t.strokes) lines.push(st.map(([u, v]) => [cx - (u - t.width / 2) * f, base + v * f]));
+    });
+    text = { text: rows.join('\n'), rows, lines, size, width: round2(width), top, groove: round2(clamp(0.13 * size, 0.5, 1.2)) };
   }
   return { rot, toMm, at: [cx, cy], text };
 }
@@ -703,7 +755,9 @@ export function buildModel(wasm, params) {
   // miter offsets of one outline, so the side quads are planar and the solid is exact. With `big` each
   // vertex moves from `stations` towards `big` by its weight w (corner bumpers).
   // With `raw` the stations are used as given (rising z, any profile: e.g. a concave flare), no convex chain.
-  const loft = (verts, stations, big = stations, raw = false) => {
+  // `move` (optional) changes each ring vertex [x, y, z] as it is made: Manifold merges collinear vertices of flat
+  // faces when the mesh is built, so a later warp() would not see them.
+  const loft = (verts, stations, big = stations, raw = false, move = null) => {
     const order = stations.map((_, i) => i).sort((a, b) => stations[a][1] - stations[b][1] || stations[a][0] - stations[b][0]);
     const chain = raw ? order : []; // convex chain, bottom to top (station indices)
     if (!raw) for (const iq of order) {
@@ -723,7 +777,8 @@ export function buildModel(wasm, params) {
     const n = verts.length, K = chain.length, vp = new Float32Array(n * K * 3), tv = [];
     chain.forEach((si, k) => verts.forEach((q, i) => {
       const o = stations[si][0] + q.w * (big[si][0] - stations[si][0]);
-      vp.set([q.x + o * q.mx, q.y + o * q.my, stations[si][1]], (k * n + i) * 3);
+      const pt = [q.x + o * q.mx, q.y + o * q.my, stations[si][1]];
+      vp.set(move ? move(pt) : pt, (k * n + i) * 3);
     }));
     for (let k = 0; k + 1 < K; k++) for (let i = 0; i < n; i++) {
       const j = (i + 1) % n, A = k * n + i, B = k * n + j, C = A + n, E = B + n;
@@ -943,10 +998,49 @@ export function buildModel(wasm, params) {
     const cavLow = [...low(d.cavityStations.map((q) => [q.s, q.z])), [c, zEnd]].map(([s0, z]) => [s0, z - h]);
     cavityAll = T(Manifold.union([cavity, T(T(hullOf(cavLow)).intersect(band(plat.bottom + c)))]));
     // The wall round the plateau's sides (the plain wall: the corner bumpers stay as they are), cut at the bed.
-    const outLow = [...low(offsetSection(d.line, c + wall, (mz) => (mz < 0 ? c + back : c + wall)).map((q) => [q.s, q.z])), [sideOut, zEnd]]
-      .map(([s0, z]) => [s0, z - h]);
+    // Below the band it does not stop in a sharp step on the long sides: over PLATEAU_TAPER the wall's outer
+    // offset at every height blends (smoothstep) from the plateau section back to the plain one, so the wall widens
+    // smoothly into the band. The taper lies on the straight part of the long sides, where every vertex of the
+    // loft moves straight out along x; the outline is sampled densely there so the blend is smooth.
+    const outPlain = [...low(offsetSection(d.line, c + wall, (mz) => (mz < 0 ? c + back : c + wall)).map((q) => [q.s, q.z])), [sideOut, zEnd]];
+    // With the camera ring the wall grows by ringGrow up to above the ring's grip pocket, then fades back to plain
+    // below the top of the moved part (zFlat0), so nothing steps where it meets the unmoved wall.
+    const zG0 = ringHeights(d.zMin).zCeil + 0.5, zG1 = d.zFlat0 - 0.1;
+    const growAt = (z) => { const t = clamp((z - zG0) / (zG1 - zG0), 0, 1); return d.ringGrow * (1 - t * t * (3 - 2 * t)); };
+    const outLow = outPlain.map(([s0, z]) => [s0 + growAt(z - h), z - h]);
+    const yb = H / 2 - (plat.bottom + c + wall), y0 = yb - PLATEAU_TAPER;
+    const dense = [];
+    outline.forEach((a, i) => {
+      dense.push(a);
+      const b = outline[(i + 1) % outline.length];
+      if (Math.abs(a[0] - b[0]) > 1e-6 || Math.abs(a[0]) < W / 4) return; // only the long straight sides
+      const lo = Math.max(Math.min(a[1], b[1]), y0 - 1), hi = Math.min(Math.max(a[1], b[1]), yb + 1);
+      const ys = [];
+      for (let y = Math.ceil(lo / 0.5) * 0.5; y < hi; y += 0.5) if (Math.abs(y - a[1]) > 0.05 && Math.abs(y - b[1]) > 0.05) ys.push(y);
+      if (b[1] < a[1]) ys.reverse();
+      for (const y of ys) dense.push([a[0], y]);
+    });
+    const denseMit = miters(edgeNormals(dense), true);
+    const denseVerts = dense.map(([x, y], i) => ({ x, y, mx: denseMit[i][0], my: denseMit[i][1], w: 0 }));
+    // plain outer offset at height z (below the bed: the offset at the bed; that part is cut off anyway)
+    const plainSt = [...outPlain].sort((u, v) => u[1] - v[1] || v[0] - u[0]);
+    const sPlain = (z) => {
+      if (z <= plainSt[0][1]) return plainSt[0][0];
+      for (let i = 1; i < plainSt.length; i++) {
+        const [s1, z1] = plainSt[i], [s0, z0] = plainSt[i - 1];
+        if (z <= z1) return z1 - z0 < 1e-9 ? Math.max(s0, s1) : s0 + ((s1 - s0) * (z - z0)) / (z1 - z0);
+      }
+      return plainSt[plainSt.length - 1][0];
+    };
+    const fade = (y) => { const t = clamp((y - y0) / PLATEAU_TAPER, 0, 1); return t * t * (3 - 2 * t); };
+    const shifted = loft(denseVerts, outLow, outLow, false, (v) => {
+      const f = fade(v[1]);
+      if (f >= 1 || Math.abs(v[0]) < W / 4) return v;
+      const sx = Math.sign(v[0]), o = sx * v[0] - W / 2, sp = sPlain(v[2]);
+      return [sx * (W / 2 + sp + f * (o - sp)), v[1], v[2]];
+    });
     const aboveBed = T(Manifold.cube([big, big, big]).translate([-big / 2, -big / 2, d.zMin]));
-    shell = T(Manifold.union([shell, T(T(T(hullOf(outLow)).intersect(band(plat.bottom + c + wall))).intersect(aboveBed))]));
+    shell = T(Manifold.union([shell, T(T(shifted.intersect(band(plat.bottom + c + wall + PLATEAU_TAPER))).intersect(aboveBed))]));
     platBody = T(T(phoneBody.translate([0, 0, -h])).intersect(band(plat.bottom)));
   }
 
@@ -997,7 +1091,7 @@ export function buildModel(wasm, params) {
   // camera plateau, which is closed on the outside but leaves less back. The camera cut, the back pattern and the
   // artwork all keep clear of this one list.
   const backKeepouts = [{ name: 'camera', open: true, rr: { cx: camX, cy: camY, w: cam.w + 2 * m, h: cam.h + 2 * m, rad: cam.cornerRadius + m }, circles: backOpenings.map((op) => ({ cx: op.cx, cy: op.cy, rad: op.rad })) }];
-  if (plat) backKeepouts.push({ name: 'plateau', open: false, rr: { cx: 0, cy: H / 2, w: W + 10, h: 2 * (plat.bottom + c), rad: 1 }, circles: [] });
+  if (plat) backKeepouts.push({ name: 'plateau', open: false, rr: { cx: 0, cy: H / 2, w: W + 10, h: 2 * (plat.bottom + c + d.ringSlot), rad: 1 }, circles: [] });
   const keepoutCS = (k) => {
     const rr = T(rrectCS(k.rr.w, k.rr.h, k.rr.rad).translate([k.rr.cx, k.rr.cy]));
     return k.circles.length ? T(CrossSection.hull([rr, ...k.circles.map((q) => T(CrossSection.circle(q.rad, SEG).translate([q.cx, q.cy])))])) : rr;
@@ -1017,6 +1111,57 @@ export function buildModel(wasm, params) {
   };
   const camZTop = backOpenings.length ? Math.max(-c + 0.15, 0.05) : -c + 0.15;
   for (const k of backKeepouts.filter((q) => q.open)) cuts.push(T(T(keepoutCS(k).extrude(camZTop - (d.zMin - 2))).translate([0, 0, d.zMin - 2])));
+
+  // ----- Camera ring (cameraRing, phones with a full-width camera plateau) -----
+  // A separate part that keeps a table off the lenses while the case back stays thin: a plate resting on the
+  // plateau (which stands out of the thin back), with a window for the lenses and its face cameraRecess beyond
+  // them, and a thin collar standing up from it all round the plateau band (top, both sides with their rounded
+  // corners, and along the plateau step). It is pushed in from the outside through the open band, before the
+  // phone: the collar slides between the case wall and where the phone goes (a press fit) and a one-layer bump on
+  // its outside clicks into a matching groove in the wall. The phone then presses the collar against the wall from
+  // the inside and its plateau rests on the plate, so nothing can fold back. Both parts print face down without supports
+  // (the bump's and the groove's flanks and the collar's top are 45 degree slopes).
+  let ring = null, ringInfo = null, ringCut = null;
+  if (d.ringActive) {
+    const ys = H / 2 - plat.bottom; // the plateau step
+    const zFace = -plat.height - RING_GAP; // ring side on the plateau
+    const zOut = -d.camTop - p.cameraRecess; // ring face towards the table
+    const { zB, zTopC } = ringHeights(d.zMin), t = RING_COLLAR, b = RING_BUMP, fit = RING_FIT;
+    // the band in plan: the phone outline above the plateau step (convex), clipped at y = ys
+    const band = [];
+    outline.forEach((q, i) => {
+      const r2 = outline[(i + 1) % outline.length], inQ = q[1] >= ys, inR = r2[1] >= ys;
+      if (inQ) band.push(q);
+      if (inQ !== inR) { const f = (ys - q[1]) / (r2[1] - q[1]); band.push([q[0] + f * (r2[0] - q[0]), ys]); }
+    });
+    const bm = miters(edgeNormals(band), true);
+    const bandVerts = band.map(([x, y], i) => ({ x, y, mx: bm[i][0], my: bm[i][1], w: 0 }));
+    const bandAt = (o) => T(new CrossSection([band.map(([x, y], i) => [x + o * bm[i][0], y + o * bm[i][1]])], 'NonZero'));
+    // the collar: outside face t off the phone with the bump, top falling in at 45 degrees
+    const collarOut = loft(bandVerts, [[t, zFace - 0.3], [t, zB], [t + b, zB + b], [t, zB + 2 * b], [t, zTopC - t + 0.05], [0.05, zTopC]], undefined, true);
+    const inside = T(T(bandAt(0).extrude(zTopC - zOut + 2)).translate([0, 0, zOut - 1]));
+    const collar = T(collarOut.subtract(inside));
+    // the plate: a little past the collar, its corners rounded, the edge of its face chamfered at 45 degrees
+    // (it sits below the case's bed, so it can be wider than the collar), with the lens window
+    const window = keepoutCS(backKeepouts[0]);
+    const plateOut = T(T(T(bandAt(t + RING_PLATE_OUT).offset(-RING_CORNER_R, 'Round', 2, 32))).offset(RING_CORNER_R, 'Round', 2, 32));
+    const ch = Math.min(RING_CHAMFER, (zFace - zOut) / 2);
+    const plateHull = T(Manifold.hull([T(T(T(plateOut.offset(-ch, 'Round', 2, 32)).extrude(0.01)).translate([0, 0, zOut])), T(T(plateOut.extrude(zFace - zOut - ch)).translate([0, 0, zOut + ch]))]));
+    const plate = T(plateHull.subtract(T(T(window.extrude(zFace - zOut + 2)).translate([0, 0, zOut - 1]))));
+    ring = T(Manifold.union([plate, collar]));
+    // the case: the collar's room (and its groove) through the bed, up to its top
+    ringCut = loft(bandVerts, [[t + fit, d.zMin - 1], [t + fit, zB], [t + b + fit, zB + b], [t + fit, zB + 2 * b], [t + fit, zTopC - t + 0.05], [0.05 + fit, zTopC + fit]], undefined, true);
+    cuts.push(ringCut);
+    const rb = ring.boundingBox();
+    let perim = 0;
+    band.forEach((q, i) => { const r2 = band[(i + 1) % band.length]; perim += Math.hypot(r2[0] - q[0], r2[1] - q[1]); });
+    ringInfo = {
+      standsOut: round2(d.zMin - zOut), lensClearance: p.cameraRecess, plateThickness: round2(zFace - zOut),
+      size: [round2(rb.max[0] - rb.min[0]), round2(rb.max[1] - rb.min[1])],
+      grip: { sides: ['bottom', 'left', 'right', 'top'], collar: t, bump: b, collarHeight: round2(zTopC - zFace), bumpAboveBed: round2(zB - d.zMin), lengthMm: round2(perim), wallGrowth: d.ringGrow },
+      volumeCm3: round2(ring.volume() / 1000),
+    };
+  }
 
   // Side buttons: one solid (or pocket, pad and bump) per entry of the openings list.
   const thru = sideOut + p.bumper + 2; // outer extent of a through cut, from the phone side
@@ -1121,13 +1266,14 @@ export function buildModel(wasm, params) {
   const patInfo = { back: null, sides: null, warnings: [], savedMm3: 0 };
   // Back: one 2D pattern inside the flat back (offset patternMargin from where the edge rounding starts),
   // outside the camera opening grown by the margin, extruded once.
-  if (p.backArt !== 'none' || p.artText) {
+  // The picture and the text each sit on a solid plate: a back pattern keeps clear of their boxes grown by the margin.
+  const artKeeps = [];
+  if (p.backArt !== 'none' || p.artText || p.artText2) {
     // Grooves only: 0.7 mm contour lines between the colour regions, plus hatching (1 mm groove, 1 mm rib)
     // in the regions the artwork's style asks for. Printed back-down every groove roof is a short bridge, so no supports are needed.
     const art = ARTWORKS[p.backArt] ?? null, line = art?.line ?? ART_LINE, hw2 = line / 2;
     const depth = Math.min(p.artDepth, Math.max(0, d.back - MIN_BACK_LEFT));
     if (depth < p.artDepth - 1e-9) patInfo.warnings.push(`Artwork depth reduced from ${p.artDepth} to ${round2(depth)} mm so that ${MIN_BACK_LEFT} mm of the back remains.`);
-    if (p.backPattern !== 'none') patInfo.warnings.push('The back pattern is not used while an artwork is engraved on the back.');
     // the picture stays clear of the camera and of a plateau pocket (the back is thinner over it)
     const camZone = T(T(CrossSection.union(backKeepouts.map(keepoutCS))).offset(p.patternMargin, 'Round', 2, 32));
     const camLow = camZone.bounds().min[1];
@@ -1192,14 +1338,41 @@ export function buildModel(wasm, params) {
       cuts.push(T(T(g.extrude(depth + 1)).translate([0, 0, d.zMin - 1])));
       patInfo.savedMm3 += g.area() * depth;
     }
+    // Placement, in mm, seen from the back (x to the right, y up, origin at the middle of the case): the boxes
+    // around the picture and the text, the free area they can use and the room left around them.
+    const boxOf = (pts, grow = 0) => {
+      if (!pts.length) return null;
+      const xs = pts.map((q) => -q[0]), ys = pts.map((q) => q[1]);
+      return { x: [round2(Math.min(...xs) - grow), round2(Math.max(...xs) + grow)], y: [round2(Math.min(...ys) - grow), round2(Math.max(...ys) + grow)] };
+    };
+    const picBox = art ? boxOf(Object.values(art.layers).flat().flatMap((l) => l.map(toMm))) : null;
+    const textBox = text ? boxOf(text.lines.flat(), text.groove / 2) : null;
+    const edgeBox = boxOf(ringAt(-(d.eBack + p.patternMargin)));
+    const free = { x: edgeBox.x, y: [edgeBox.y[0], round2(camLow)] };
+    const all = [picBox, textBox].filter(Boolean);
+    for (const b of all) {
+      // back frame -> model frame (x mirrored)
+      artKeeps.push({ cx: -(b.x[0] + b.x[1]) / 2, cy: (b.y[0] + b.y[1]) / 2, hw: (b.x[1] - b.x[0]) / 2 + p.patternMargin, hh: (b.y[1] - b.y[0]) / 2 + p.patternMargin, rad: p.patternMargin });
+    }
+    const group = { x: [Math.min(...all.map((b) => b.x[0])), Math.max(...all.map((b) => b.x[1]))], y: [Math.min(...all.map((b) => b.y[0])), Math.max(...all.map((b) => b.y[1]))] };
+    const roomOf = (b) => b && { left: round2(b.x[0] - free.x[0]), right: round2(free.x[1] - b.x[1]), below: round2(b.y[0] - free.y[0]), above: round2(free.y[1] - b.y[1]) };
     patInfo.art = {
       name: p.backArt, width: art ? p.artWidth : null, rotation: rot, depth: round2(depth), areaMm2: round2(g.area()), at: [p.artX, p.artY],
-      text: text ? { text: text.text, size: text.size, width: text.width, groove: text.groove } : null,
+      cutOffPercent: full > 0 ? Math.round((1000 * (full - g.area())) / full) / 10 : 0, // past the edge margin or on the camera
+      text: text ? { text: text.text, lines: text.rows, size: text.size, width: text.width, groove: text.groove, gap: art ? p.textGap : null } : null,
+      placement: {
+        frame: 'mm seen from the back: x to the right, y up, 0,0 = middle of the case',
+        anchor: [round2(-cx), round2(cy)], centre: [round2(-base[0]), round2(base[1])],
+        free, picture: picBox, text: textBox, room: roomOf(group),
+        // around the text alone; above = up to the picture when there is one
+        textRoom: textBox && { ...roomOf(textBox), ...(picBox ? { above: round2(picBox.y[0] - textBox.y[1]) } : {}) },
+      },
       // for the placement map (model frame): the case outline, the back edge and the camera keep-out the picture
       // stays clear of, and the point artX = artY = 0 stands for
       map: { outer: ringAt(sideOut).map(([x, y]) => [x, y]), edge: ringAt(-(d.eBack + p.patternMargin)).map(([x, y]) => [x, y]), keep: camZone.toPolygons(), base },
     };
-  } else if (p.backPattern !== 'none') {
+  }
+  if (p.backPattern !== 'none') {
     const pm = p.patternMargin;
     // Area available on the flat back: the real outline pulled in to where the back face starts to
     // curve away, minus the margin. Use CrossSection.offset so large margins never self-intersect.
@@ -1213,7 +1386,7 @@ export function buildModel(wasm, params) {
       if (a > 1e-3 && b > 1e-3) reqRad = Math.max(reqRad, a + b + Math.sqrt(2 * a * b));
     }
     const rad = clamp(reqRad, 1, Math.max(1, Math.min(hw, hh)));
-    const keeps = backKeepouts.flatMap((k) => keepoutRects(k, pm));
+    const keeps = [...backKeepouts.flatMap((k) => keepoutRects(k, pm)), ...artKeeps];
     const res = buildBackPattern(wasm, T, { kind: p.backPattern, size: p.backPatternSize, web: p.backPatternWeb, hw, hh, rad, keeps });
     const through = p.backPatternMode === 'through';
     let depth = d.back;
@@ -1307,7 +1480,10 @@ export function buildModel(wasm, params) {
     const g = Math.tan(((k.coneDeg / 2) * Math.PI) / 180) * (z1 - z0);
     const bot = prismZ(kx, ky, k.w, k.h, k.r, z0, z0 + 0.02);
     const top = prismZ(kx, ky, k.w + 2 * g, k.h + 2 * g, k.r + g, z1 - 0.02, z1);
-    sensorFrustums.push(T(Manifold.hull([bot, top])));
+    // Swept on towards the middle of the screen (open there anyway): the hook stops at the cut instead of leaving
+    // a thin strip of lip between the cut and the screen opening, which would hang in the air when printed.
+    const toward = Math.abs(ky) / H >= Math.abs(kx) / W ? [0, -Math.sign(ky) * 4, 0] : [-Math.sign(kx) * 4, 0, 0];
+    sensorFrustums.push(T(Manifold.hull([bot, top, T(bot.translate(toward)), T(top.translate(toward))])));
   }
 
   // ----- assemble -----
@@ -1329,13 +1505,35 @@ export function buildModel(wasm, params) {
   // Button bumps are added first: the opening cuts then trim whatever they cross.
   const withAdds = adds.length ? T(Manifold.union([body, ...adds])) : body;
   let result = T(Manifold.difference(withAdds, T(Manifold.union(cuts))));
-  const cutsForPockets = cuts;
+  // The camera ring's groove runs round the top corners close to the pockets: the per-slice hull test below is
+  // a little larger than the real pocket, so the groove is checked against each slice of the real pocket instead.
+  const cutsForPockets = cuts.filter((cu) => cu !== ringCut);
   if (cornerPocketSlices.length) {
     // Hollow bumpers: keep ONE continuous pocket per corner, clear of every cut solid by bumperShell
-    // (real solid intersection when bounding boxes overlap). Always 4 closed voids, or solid fallback.
+    // (real solid intersection when bounding boxes overlap). A corner with no room for one is built solid on its own.
     const sh = p.bumperShell;
     const cutBoxes = cutsForPockets.map((cu) => cu.boundingBox());
     const boxHit = (a, b) => [0, 1, 2].every((k) => a.min[k] < b.max[k] && a.max[k] > b.min[k]);
+    // One closed tube through a list of cross-section rings (joined vertex by vertex): no unions, so no slivers.
+    const tubeFrom = (rings) => {
+      const M = rings[0].length, tv = [];
+      for (let k = 0; k + 1 < rings.length; k++) for (let i = 0; i < M; i++) {
+        const j = (i + 1) % M, A = k * M + i, B = k * M + j;
+        tv.push(A, B + M, B, A, A + M, B + M);
+      }
+      const last = (rings.length - 1) * M;
+      for (let i = 1; i + 1 < M; i++) tv.push(0, i, i + 1, last, last + i + 1, last + i);
+      const mk = () => new Manifold(new wasm.Mesh({ numProp: 3, vertProperties: new Float32Array(rings.flat(2)), triVerts: new Uint32Array(tv) }));
+      let tube = T(mk());
+      if (tube.volume() < 0) {
+        for (let i = 0; i < tv.length; i += 3) [tv[i + 1], tv[i + 2]] = [tv[i + 2], tv[i + 1]];
+        tube = T(mk());
+      }
+      return tube;
+    };
+    const ringBox = ringCut ? ringCut.boundingBox() : null;
+    const grow = (b, r) => ({ min: b.min.map((v) => v - r), max: b.max.map((v) => v + r) });
+    let ringTrimmed = 0;
     const sliceClear = (sl) => {
       const pb = sl.padSolid.boundingBox();
       for (let j = 0; j < cutsForPockets.length; j++) {
@@ -1345,11 +1543,15 @@ export function buildModel(wasm, params) {
         inter.delete();
         if (vol > 1e-6) return false;
       }
+      if (ringBox && boxHit(grow(pb, sh), ringBox)) {
+        const tb = tubeFrom([sl.ring(sl.t0), sl.ring(sl.t1)]);
+        const gap = tb.minGap(ringCut, sh); // tb is freed with the build's other temporaries (T)
+        if (gap < sh - 0.05) { ringTrimmed++; return false; }
+      }
       return true;
     };
     const cornerPockets = [];
-    let totalSlices = 0, droppedSlices = 0, shortenedCorners = 0;
-    let validAll = true;
+    let totalSlices = 0, droppedSlices = 0, shortenedCorners = 0, solidCorners = 0;
     for (const slices of cornerPocketSlices) {
       totalSlices += slices.length;
       // Find the longest contiguous run of clear slices so each corner stays a single closed void.
@@ -1363,33 +1565,20 @@ export function buildModel(wasm, params) {
           curLen = 0;
         }
       }
-      if (bestLen === 0) { validAll = false; break; }
       const run = slices.slice(bestLo, bestLo + bestLen);
-      const runLen = run[run.length - 1].t1 - run[0].t0;
-      if (runLen < 1.0) { validAll = false; break; }
+      if (bestLen === 0 || run[run.length - 1].t1 - run[0].t0 < 1.0) { solidCorners++; continue; }
       if (bestLen < slices.length) {
         shortenedCorners++;
         droppedSlices += slices.length - bestLen;
       }
-      // One closed tube per corner (rings joined vertex by vertex): no unions, so no leftover slivers.
-      const rings = [run[0].ring(run[0].t0), ...run.map((sl) => sl.ring(sl.t1))], M = rings[0].length, tv = [];
-      for (let k = 0; k + 1 < rings.length; k++) for (let i = 0; i < M; i++) {
-        const j = (i + 1) % M, A = k * M + i, B = k * M + j;
-        tv.push(A, B + M, B, A, A + M, B + M);
-      }
-      const last = (rings.length - 1) * M;
-      for (let i = 1; i + 1 < M; i++) tv.push(0, i, i + 1, last, last + i + 1, last + i);
-      let tube = T(new Manifold(new wasm.Mesh({ numProp: 3, vertProperties: new Float32Array(rings.flat(2)), triVerts: new Uint32Array(tv) })));
-      if (tube.volume() < 0) {
-        for (let i = 0; i < tv.length; i += 3) [tv[i + 1], tv[i + 2]] = [tv[i + 2], tv[i + 1]];
-        tube = T(new Manifold(new wasm.Mesh({ numProp: 3, vertProperties: new Float32Array(rings.flat(2)), triVerts: new Uint32Array(tv) })));
-      }
-      cornerPockets.push(tube);
+      cornerPockets.push(tubeFrom([run[0].ring(run[0].t0), ...run.map((sl) => sl.ring(sl.t1))]));
     }
-    if (validAll && cornerPockets.length === 4) {
+    const why = ringTrimmed ? `openings and the camera ring's groove` : 'openings';
+    if (cornerPockets.length) {
       if (shortenedCorners > 0) {
-        bumperInfo.notes.push(`Hollow bumper pocket shortened on ${shortenedCorners} corner${shortenedCorners > 1 ? 's' : ''} (${droppedSlices} of ${totalSlices} slices left solid) to stay ${sh} mm clear of openings.`);
+        bumperInfo.notes.push(`Hollow bumper pocket shortened on ${shortenedCorners} corner${shortenedCorners > 1 ? 's' : ''} (${droppedSlices} of ${totalSlices} slices left solid) to stay ${sh} mm clear of ${why}.`);
       }
+      if (solidCorners) bumperInfo.notes.push(`${solidCorners} of 4 corner bumpers built solid: no room for an air pocket ${sh} mm clear of ${why}.`);
       const allPockets = T(Manifold.union(cornerPockets));
       const beforeVol = result.volume();
       result = T(Manifold.difference(result, allPockets));
@@ -1397,8 +1586,9 @@ export function buildModel(wasm, params) {
     } else {
       bumperInfo.style = 'solid';
       bumperInfo.pocketVolume = 0;
-      bumperInfo.notes.push('No room for 4 closed hollow pockets clear of the openings: built solid instead.');
+      bumperInfo.notes.push(`No room for a hollow pocket ${sh} mm clear of ${why} in any corner: built solid instead.`);
     }
+    bumperInfo.hollowCorners = cornerPockets.length;
   }
   const shifted = result.translate([0, 0, d.zShift]);
 
@@ -1423,9 +1613,10 @@ export function buildModel(wasm, params) {
   const ghost = T(Manifold.union(ghostParts)).translate([0, 0, d.zShift]);
   const bodyOut = phoneBody.translate([0, 0, d.zShift]);
 
+  const ringOut = ring ? ring.translate([0, 0, d.zShift]) : null; // assembled, in the case's print frame
   trash.delete(shifted);
   for (const o of trash) o.delete();
-  return { case: shifted, phone: ghost, phoneBody: bodyOut, params: p, dims: { ...d, covers, patterns: patInfo, bumper: bumperInfo, portPillars: pillars, grille: grilleInfo, sensorReliefCut, sensorObstructed } };
+  return { case: shifted, phone: ghost, phoneBody: bodyOut, ring: ringOut, params: p, dims: { ...d, covers, patterns: patInfo, bumper: bumperInfo, portPillars: pillars, grille: grilleInfo, sensorReliefCut, sensorObstructed, ring: ringInfo } };
 }
 
 // Binary STL from manifold meshes (getMesh()).

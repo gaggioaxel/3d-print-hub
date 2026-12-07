@@ -507,3 +507,50 @@ export function measureCorner(model, { z, side = 'right' } = {}) {
   }
   return out;
 }
+
+/**
+ * Camera ring, from the meshes: how far it stands out of the case back, how far the lenses sit inside its face,
+ * and the phone lying on its back on a table: it rests on the lowest support line of case + ring in the
+ * y-z plane under its middle (the cover's bottom edge and the ring), and the lowest lens is lensToTable above it.
+ * Returns null without a ring.
+ */
+export function measureRing(model) {
+  if (!model || !model.ring) return null;
+  const pts = [];
+  for (const man of [model.case, model.ring]) {
+    const g = man.getMesh();
+    for (let i = 0; i < g.vertProperties.length; i += g.numProp) pts.push([g.vertProperties[i + 1], g.vertProperties[i + 2]]);
+  }
+  // lower convex hull in (y, z)
+  pts.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const hull = [];
+  for (const q of pts) {
+    while (hull.length >= 2) {
+      const a = hull[hull.length - 2], b = hull[hull.length - 1];
+      if ((b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0]) <= 0) hull.pop(); else break;
+    }
+    hull.push(q);
+  }
+  // the edge under the phone's middle (y = 0)
+  let k = 0;
+  while (k < hull.length - 2 && hull[k + 1][0] < 0) k++;
+  const [a, b] = [hull[k], hull[k + 1]];
+  const L = Math.hypot(b[0] - a[0], b[1] - a[1]), ny = -(b[1] - a[1]) / L, nz = (b[0] - a[0]) / L; // up, off the table
+  const above = (y, z) => (y - a[0]) * ny + (z - a[1]) * nz;
+  const ringMin = model.ring.boundingBox().min[2];
+  const g = model.phone.getMesh();
+  let lens = Infinity, lensFace = Infinity;
+  for (let i = 0; i < g.vertProperties.length; i += g.numProp) {
+    const y = g.vertProperties[i + 1], z = g.vertProperties[i + 2];
+    if (z > 0) continue; // only what stands out of the case back
+    lens = Math.min(lens, above(y, z));
+    lensFace = Math.min(lensFace, z - ringMin);
+  }
+  return {
+    ringOut: r4(-ringMin),
+    lensOverRingFace: r4(lensFace),
+    lensToTable: r4(lens),
+    tiltDeg: r2((Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI),
+    restsOn: [r2(a[0]), r2(b[0])],
+  };
+}

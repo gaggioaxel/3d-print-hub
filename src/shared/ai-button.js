@@ -1,10 +1,14 @@
 // "Use with AI" button: opens a modal with a prompt the user pastes into their AI assistant.
-//   mountAiButton({ container, label = 'Use with AI', getPrompt: () => string })
+//   mountAiButton({ container, label = 'Use with AI', getPrompt: () => string, iconOnly = false })
+//   (iconOnly: a round button with just the robot, the label as its tooltip;
+//    button: use this existing element as the opener instead of making one, styled by the page. AI_ICON is the robot.)
 // Styled with the page's CSS tokens (--accent, --panel, --text, ...), no dependencies.
 const CSS = `
 .aib-btn{font:inherit;display:inline-flex;align-items:center;gap:8px;cursor:pointer;border:1px solid var(--accent,#d9692b);
   background:var(--panel,#fff);color:var(--accent,#d9692b);font-weight:650;padding:10px 16px;border-radius:8px;box-shadow:var(--shadow,none)}
 .aib-btn:hover{background:var(--accent,#d9692b);color:var(--accent-ink,#fff)}
+.aib-icon{padding:0;width:46px;height:46px;border-radius:50%;justify-content:center}
+.aib-icon svg{width:24px;height:24px}
 .aib-btn:focus-visible,.aib-copy:focus-visible,.aib-x:focus-visible{outline:2px solid var(--accent,#d9692b);outline-offset:2px}
 .aib-back{position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:16px}
 .aib-modal{background:var(--panel,#fff);color:var(--text,#222);border:1px solid var(--line,#ddd);border-radius:12px;box-shadow:0 12px 40px rgba(0,0,0,.35);
@@ -21,7 +25,7 @@ const CSS = `
 .aib-link{color:var(--accent,#d9692b);font-size:13px}
 .aib-msg{color:var(--muted,#777);font-size:13px;flex-basis:100%;margin:0}
 `;
-const ICON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+export const AI_ICON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
   '<rect x="4" y="9" width="14" height="10" rx="2.5"/><path d="M11 9V6"/><circle cx="11" cy="5" r="1"/><circle cx="8.5" cy="14" r=".6" fill="currentColor"/><circle cx="13.5" cy="14" r=".6" fill="currentColor"/>' +
   '<path d="M20 2.5v4M18 4.5h4" /></svg>';
 
@@ -45,15 +49,24 @@ async function copyText(text, ta) {
   } catch { return false; }
 }
 
-export function mountAiButton({ container, label = 'Use with AI', getPrompt }) {
+export function mountAiButton({ container, label = 'Use with AI', getPrompt, iconOnly = false, button = null }) {
   addStyle();
-  const btn = document.createElement('button');
-  btn.type = 'button';
-  btn.className = 'aib-btn';
-  btn.setAttribute('aria-haspopup', 'dialog');
-  btn.innerHTML = ICON + '<span></span>';
-  btn.lastChild.textContent = label;
-  container.append(btn);
+  const btn = button || document.createElement('button');
+  if (!button) {
+    btn.type = 'button';
+    btn.className = 'aib-btn';
+    btn.setAttribute('aria-haspopup', 'dialog');
+    if (iconOnly) {
+      btn.classList.add('aib-icon');
+      btn.innerHTML = AI_ICON;
+      btn.setAttribute('aria-label', label);
+      btn.title = label;
+    } else {
+      btn.innerHTML = AI_ICON + '<span></span>';
+      btn.lastChild.textContent = label;
+    }
+    container.append(btn);
+  }
 
   let back = null, onKey = null, opener = null;
   const close = () => {

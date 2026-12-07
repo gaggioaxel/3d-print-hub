@@ -6,9 +6,9 @@ import wasmBinary from '../../node_modules/manifold-3d/manifold.wasm';
 import { DEFAULTS, LIMITS, UNITS, ENUMS, BOOLS, PHONES, PHONE_IDS, sanitize, derive, buildModel, autoArtRotate } from './geometry.js';
 import { createArtMap } from './artmap.js';
 import { normalizeText, TEXT_MAX } from './font.js';
-import { buildInfo, buildSchema, buildSTL, stlFileName, toBase64, mergeParams, parseUrl, resolveConfig, buildShareUrl } from './info.js';
+import { buildInfo, buildSchema, buildSTL, buildDownload, toBase64, mergeParams, parseUrl, resolveConfig, buildShareUrl } from './info.js';
 import { version } from '../../package.json';
-import { mountAiButton } from '../shared/ai-button.js';
+import { mountAiButton, AI_ICON } from '../shared/ai-button.js';
 import { phoneCasePrompt } from './prompt.js';
 import {
   VIEWS, normalizeViewName, normalizeFlank, sliceManifold, groupPolygonsWithHoles,
@@ -16,7 +16,7 @@ import {
 } from './section.js';
 import { hotspots } from './hotspots.js';
 import { ARTWORKS } from './artwork.js';
-import { measureModel, measureCorner } from './measure.js';
+import { measureModel, measureCorner, measureRing } from './measure.js';
 
 const STORE = 'phone-case-generator:v1';
 const STORE_GHOST = 'phone-case-generator:ghost';
@@ -81,13 +81,23 @@ const GROUPS = [
   },
   {
     title: 'Camera',
-    items: [['cameraMargin', 'Camera opening margin'], { check: 'protectCamera', label: 'Protect the camera (thicker flat back)' }, ['cameraRecess', 'Camera recess below the back face']],
+    items: [['cameraMargin', 'Camera opening margin'], { check: 'protectCamera', label: 'Protect the camera (thicker flat back)' }, { check: 'cameraRing', label: 'Separate camera ring (thin back, 2 parts)' }, ['cameraRecess', 'Camera recess below the back face / ring face']],
   },
   {
     title: 'Side buttons',
     choice: ['buttons', [['cover', 'Covers: the case rests on the button, press through it (TPU)'], ['cutout', 'Cutouts (open slots)']]],
-    items: [['buttonGap', 'Air over the button'], ['buttonMargin', 'Cutout margin'], ['switchMargin', 'Silent switch opening']],
-    hint: 'Silent switch opening: how far the opening reaches past the switch, along the side and across the thickness. Make it larger to reach the switch with a fingertip; it stops 1 mm before the volume button and does not cut into the back or the screen lip.',
+    items: [['buttonGap', 'Air over the button'], ['buttonMargin', 'Cutout margin']],
+    hint: 'Covers: the wall rests on the volume, side and Action buttons and you press them through it (TPU); cutouts leave open slots. The silent switch and Camera Control are always open: they have their own settings.',
+  },
+  {
+    title: 'Silent switch',
+    items: [['switchMargin', 'Opening past the switch']],
+    hint: 'Always cut open, also with covers: you have to flip it. The opening reaches this far past the switch, along the side and across the thickness; make it larger to reach the switch with a fingertip. It stops 1 mm before the volume button and does not cut into the back or the screen lip.',
+  },
+  {
+    title: 'Camera Control',
+    items: [['controlMargin', 'Extra room past Apple\'s keepout']],
+    hint: 'A touch and pressure sensor, not a button: Apple asks for a keepout free of case material (25 x 8.4 mm at the phone, ends opening outward at 55°), so it is always cut open, whatever the buttons mode. Add room here to reach it more easily with a thumb; across the thickness it stops 0.4 mm inside the back and the screen lip, and along the side 1 mm before the next button.',
   },
   {
     title: 'Bottom opening',
@@ -101,7 +111,7 @@ const GROUPS = [
   },
   {
     title: 'Back picture and text (engraved)',
-    items: [{ select: 'backArt', label: 'Picture' }, { text: 'artText', label: 'Text under the picture' }, { artMap: true }, ['artRotate', 'Rotation (°)'], ['artWidth', 'Width'], ['artX', 'Shift right / left'], ['artY', 'Shift up / down'], ['textSize', 'Letter height'], ['textGap', 'Gap between picture and text'], ['artDepth', 'Groove depth']],
+    items: [{ select: 'backArt', label: 'Picture' }, { text: 'artText', label: 'Text under the picture' }, { text: 'artText2', label: 'Second line' }, { artMap: true }, ['artRotate', 'Rotation (°)'], ['artWidth', 'Width'], ['artX', 'Shift right / left'], ['artY', 'Shift up / down'], ['textSize', 'Letter height'], ['textGap', 'Gap between picture and text'], ['artDepth', 'Groove depth']],
     hint: 'The map shows the back as seen from behind: click or drag to place the picture and its text (they snap to the centre lines; arrow keys nudge them). Rotation is counter-clockwise as seen from the back; picking a picture sets its own size and turn (the dog stands head-up). The text is engraved in capitals, level and centred under the picture, or on its own without one. Everything is engraved as 0.5 to 1.2 mm grooves, so it prints back-down with no supports. It replaces the back pattern.',
   },
   {
@@ -151,7 +161,7 @@ function buildPanel() {
         const key = item.text;
         const f = document.createElement('div');
         f.className = 'field';
-        f.innerHTML = `<label><span>${item.label}</span><small>capitals, up to ${TEXT_MAX}</small></label>`;
+        f.innerHTML = `<label><span>${item.label}</span><small>as typed, up to ${TEXT_MAX}</small></label>`;
         const t = Object.assign(document.createElement('input'), { type: 'text', value: params[key] ?? '', maxLength: TEXT_MAX + 8, placeholder: 'none', spellcheck: false, autocomplete: 'off' });
         t.setAttribute('aria-label', g.title + ': ' + item.label);
         t.style.gridColumn = '1 / -1';
@@ -172,6 +182,7 @@ function buildPanel() {
       if (item.action) {
         const b = Object.assign(document.createElement('button'), { type: 'button', textContent: item.label });
         b.style.cssText = 'width:100%;margin:0 0 10px';
+        b.dataset.view = item.action;
         b.addEventListener('click', () => setView(item.action, { flank: openSpot != null && spots[openSpot].n[0] < 0 ? 'left' : currentFlank }));
         sec.append(b);
         continue;
@@ -201,7 +212,12 @@ function buildPanel() {
         lab.className = 'toggle';
         lab.style.marginBottom = '10px';
         const cb = Object.assign(document.createElement('input'), { type: 'checkbox', checked: !!params[item.check] });
-        cb.addEventListener('change', () => { params[item.check] = cb.checked; changed(); });
+        cb.addEventListener('change', () => {
+          params[item.check] = cb.checked;
+          if (item.check === 'cameraRing' && cb.checked && PHONES[params.model]?.plateau) params.protectCamera = false; // the ring replaces the thick back
+          if (item.check === 'protectCamera' && cb.checked) params.cameraRing = false;
+          changed();
+        });
         lab.append(cb, item.label);
         sec.append(lab);
         inputs[item.check] = { check: cb, field: lab };
@@ -269,19 +285,21 @@ function refreshPanel() {
     if (el.text && document.activeElement !== el.text) el.text.value = params[key] ?? ''; // not while typing
   }
   const off = (key, flag) => inputs[key]?.field?.classList.toggle('disabled', !!flag);
-  off('cameraRecess', !params.protectCamera);
+  const ringOn = !!(params.cameraRing && PHONES[params.model]?.plateau);
+  off('cameraRecess', !params.protectCamera && !ringOn);
+  off('cameraRing', !PHONES[params.model]?.plateau);
   off('buttonGap', params.buttons !== 'cover'); off('buttonMargin', params.buttons === 'cover');
   off('bumperAngle', !params.bumper); off('bumperStyle', !params.bumper); off('bumperEdge', !params.bumper);
   off('bumperEdgeAngle', !params.bumper || params.bumperEdge !== 'sharp');
   off('bumperShell', !params.bumper || params.bumperStyle !== 'hollow');
   const art = params.backArt === 'none';
-  const noText = !params.artText;
+  const noText = !params.artText && !params.artText2;
   for (const k of ['artWidth', 'artRotate']) off(k, art);
   for (const k of ['artX', 'artY', 'artDepth', 'artMap']) off(k, art && noText);
   off('textSize', noText); off('textGap', noText || art);
-  off('backPattern', !(art && noText));
   const bp = params.backPattern === 'none';
-  for (const k of ['backPatternMode', 'backPatternSize', 'backPatternWeb', 'patternMargin']) off(k, bp);
+  for (const k of ['backPatternMode', 'backPatternSize', 'backPatternWeb']) off(k, bp);
+  off('patternMargin', bp && art && noText); // also the picture's distance from the camera and the edge
   off('backPatternDepth', bp || params.backPatternMode !== 'relief');
   const sp = params.sidePattern === 'none';
   for (const k of ['sidePatternMode', 'sidePatternSize', 'sidePatternSpacing']) off(k, sp);
@@ -293,6 +311,51 @@ function refreshPhoneModeUI() {
     btn.setAttribute('aria-pressed', String(btn.dataset.mode === phoneMode));
   }
 }
+
+// ---------- Self-hiding drawers ----------
+// The settings panel and the measurements fold onto their title and slide off the left edge a moment after
+// the pointer leaves them, or straight away when the model is grabbed; a tab with their name brings them back.
+const DRAWER_IDLE_MS = 1800;
+function makeDrawer(box, tab) {
+  let idle = 0, step = 0;
+  const tucked = () => box.classList.contains('tucked');
+  const busy = () => {
+    const a = document.activeElement;
+    return box.matches(':hover') || (box.contains(a) && a.matches('select, input, textarea'));
+  };
+  const setTucked = (on) => {
+    box.classList.toggle('tucked', on);
+    tab.classList.toggle('shown', on);
+    tab.setAttribute('aria-expanded', String(!on));
+  };
+  function hide(force = false) {
+    clearTimeout(idle); clearTimeout(step);
+    if (tucked() || (!force && busy())) return;
+    box.classList.add('folded');
+    step = setTimeout(() => setTucked(true), 280);
+  }
+  function show() {
+    clearTimeout(idle); clearTimeout(step);
+    const was = tucked();
+    setTucked(false);
+    step = setTimeout(() => box.classList.remove('folded'), was ? 260 : 0);
+  }
+  function hideLater(ms = DRAWER_IDLE_MS) {
+    clearTimeout(idle);
+    idle = setTimeout(() => hide(), ms);
+  }
+  box.addEventListener('pointerenter', () => { clearTimeout(idle); if (box.classList.contains('folded')) show(); });
+  box.addEventListener('pointerleave', () => hideLater());
+  box.addEventListener('focusin', () => { clearTimeout(idle); show(); });
+  tab.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') { show(); hideLater(2600); } });
+  tab.addEventListener('click', () => { show(); hideLater(4000); });
+  return { show, hide, hideLater };
+}
+const panelDrawer = makeDrawer($('panel'), $('asideTab'));
+const measureDrawer = makeDrawer($('measureDrawer'), $('measureTab'));
+$('view').addEventListener('pointerdown', () => { panelDrawer.hide(true); measureDrawer.hide(true); });
+panelDrawer.hideLater(4000);
+measureDrawer.hide(true); // starts as a tab; a section view opens it
 
 // ---------- 3D scene ----------
 const canvas = $('view');
@@ -353,13 +416,19 @@ const edgeMat = new THREE.LineBasicMaterial({ transparent: true, opacity: 0.35 }
 const ghostMat = new THREE.MeshStandardMaterial({ roughness: 0.4, metalness: 0.1, transparent: true, opacity: 0.5, depthWrite: false });
 const solidPhoneMat = new THREE.MeshStandardMaterial({ roughness: 0.38, metalness: 0.12 });
 const phoneEdgeMat = new THREE.LineBasicMaterial({ transparent: true, opacity: 0.28 });
-const clippedMaterials = [material, edgeMat, ghostMat, solidPhoneMat, phoneEdgeMat];
+const ringMat = new THREE.MeshStandardMaterial({ roughness: 0.55, metalness: 0.0 }); // the camera ring, a second part
+// Cover and ring in Ghost mode (3D view only): see of each one through the other.
+const caseGhostMat = new THREE.MeshStandardMaterial({ roughness: 0.62, metalness: 0.0, transparent: true, opacity: 0.28, depthWrite: false });
+const ringGhostMat = new THREE.MeshStandardMaterial({ roughness: 0.55, metalness: 0.0, transparent: true, opacity: 0.35, depthWrite: false });
+const clippedMaterials = [material, edgeMat, ghostMat, solidPhoneMat, phoneEdgeMat, caseGhostMat, ringMat, ringGhostMat];
 
 const caseCapMat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
 const caseCapEdgeMat = new THREE.LineBasicMaterial();
 const phoneCapSolidMat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
 const phoneCapGhostMat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, transparent: true, opacity: 0.65, depthWrite: false });
 const phoneCapEdgeMat = new THREE.LineBasicMaterial();
+const ringCapMat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+const ringCapEdgeMat = new THREE.LineBasicMaterial();
 
 let overlayVersion = 0;
 let lastOverlayKey = '';
@@ -370,6 +439,11 @@ function applyTheme() {
   edgeMat.color.set(css('--edge'));
   ghostMat.color.set(css('--ghost'));
   solidPhoneMat.color.set(css('--phone-solid'));
+  ringMat.color.set(css('--model')).offsetHSL(0.07, -0.1, 0.08);
+  caseGhostMat.color.set(css('--model'));
+  ringCapMat.color.copy(ringMat.color).offsetHSL(0, 0, -0.08);
+  ringCapEdgeMat.color.copy(ringMat.color).offsetHSL(0, 0, -0.3);
+  ringGhostMat.color.copy(ringMat.color);
   phoneEdgeMat.color.set(css('--phone-edge'));
   caseCapMat.color.set(css('--cap-case'));
   caseCapEdgeMat.color.set(css('--cap-case-edge'));
@@ -383,9 +457,14 @@ function applyTheme() {
 const caseGroup = new THREE.Group();
 const phoneGroup = new THREE.Group();
 const capGroup = new THREE.Group();
-scene.add(caseGroup, phoneGroup, capGroup);
+const ringGroup = new THREE.Group(); // camera ring: moved along z by the ring slider
+let ringT = 0, ringPlaying = false, ringPhase = 0, ringLast = 0; // see setRingPosition()
+scene.add(caseGroup, phoneGroup, capGroup, ringGroup);
 let phoneMeshObj = null;
 let phoneEdgesObj = null;
+let caseObj = null, ringObj = null; // { meshObj, edgeObj } of the cover and the camera ring
+let caseMode = 'solid', ringMode = 'solid'; // 'solid' | 'ghost' | 'hidden', see setPartMode()
+let ringMeasured = null; // measureRing() of the current model
 
 function clearGroup(group) {
   for (const c of [...group.children]) { group.remove(c); c.geometry.dispose(); }
@@ -408,9 +487,39 @@ function toObject(mesh, group, mat, edge) {
 }
 
 function applyPhoneModeToScene() {
-  phoneGroup.visible = phoneMode !== 'hidden';
+  phoneGroup.visible = phoneMode !== 'hidden' && (ringT < 0.001 || currentView !== '3d'); // the ring goes in before the phone
   if (phoneMeshObj) phoneMeshObj.material = phoneMode === 'solid' ? solidPhoneMat : ghostMat;
   if (phoneEdgesObj) phoneEdgesObj.visible = phoneMode === 'solid';
+  applyPartModes();
+}
+// Cover / ring visibility in the 3D view (the section views measure the cover: always solid; the ring can be hidden).
+function applyPartModes() {
+  const in3d = currentView === '3d';
+  const cm = in3d ? caseMode : 'solid', rm = in3d || ringMode === 'hidden' ? ringMode : 'solid';
+  caseGroup.visible = cm !== 'hidden';
+  if (caseObj) { caseObj.meshObj.material = cm === 'ghost' ? caseGhostMat : material; if (caseObj.edgeObj) caseObj.edgeObj.visible = cm === 'solid'; }
+  if (ringObj) { ringObj.meshObj.material = rm === 'ghost' ? ringGhostMat : ringMat; if (ringObj.edgeObj) ringObj.edgeObj.visible = rm === 'solid'; }
+  if (rm === 'hidden') ringGroup.visible = false;
+  // a ghost in front of a solid part draws after it
+  caseGroup.renderOrder = cm === 'ghost' ? 2 : 0;
+  ringGroup.renderOrder = rm === 'ghost' ? 2 : 0;
+  for (const o of [caseObj, ringObj]) if (o) { o.meshObj.renderOrder = o === caseObj ? caseGroup.renderOrder : ringGroup.renderOrder; }
+  $('caseModeRow').hidden = !in3d;
+  $('ringModeRow').hidden = !model?.ring;
+  for (const [id, mode] of [['caseMode', caseMode], ['ringMode', ringMode]]) {
+    for (const btn of $(id).querySelectorAll('button[data-mode]')) btn.setAttribute('aria-pressed', String(btn.dataset.mode === mode));
+  }
+}
+function setPartMode(part, mode) {
+  const p = String(part ?? '').trim().toLowerCase(), m = String(mode ?? '').trim().toLowerCase();
+  if (!['solid', 'ghost', 'hidden'].includes(m)) throw new Error(`Unknown mode "${mode}": use 'solid', 'ghost' or 'hidden'.`);
+  if (p === 'phone') return setPhoneMode(m);
+  if (p === 'case' || p === 'cover') caseMode = m;
+  else if (p === 'ring') ringMode = m;
+  else throw new Error(`Unknown part "${part}": use 'case', 'ring' or 'phone'.`);
+  applyPhoneModeToScene();
+  if (currentView !== '3d') rebuildSectionCaps();
+  return m;
 }
 
 function updateOrthoFrustum() {
@@ -445,6 +554,7 @@ function buildDots() {
     box.replaceChildren();
     openSpot = null;
     spots = next.map((q, i) => {
+      if (q.zone) return { ...q, el: null };
       const b = Object.assign(document.createElement('button'), { type: 'button', className: 'dot' });
       b.setAttribute('aria-label', q.label);
       b.append(Object.assign(document.createElement('span'), { textContent: q.label }));
@@ -454,13 +564,14 @@ function buildDots() {
     });
     closePart(false);
   } else spots = next.map((q, i) => ({ ...q, el: spots[i].el }));
+  buildZones();
 }
 function openPart(i) {
   if (currentView !== '3d') setView('3d');
   const q = spots[i];
   openSpot = i;
-  for (const sec of $('controls').children) sec.classList.toggle('open', sec.dataset.group === q.group);
-  spots.forEach((o, k) => o.el.classList.toggle('on', k === i));
+  for (const sec of $('controls').children) sec.classList.toggle('open', (q.groups || [q.group]).includes(sec.dataset.group));
+  spots.forEach((o, k) => o.el?.classList.toggle('on', k === i));
   $('card').hidden = false;
   $('card').scrollTop = 0;
   document.body.classList.add('card-open');
@@ -468,11 +579,24 @@ function openPart(i) {
   const narrow = Math.max(1, 1.1 / Math.max(0.3, viewW / viewH));
   flyTo(t, t.clone().addScaledVector(e, q.dist * narrow));
 }
+// In a section view the card shows the settings that view is about, so they can be tuned while watching the cut.
+const SECTION_GROUP = { corner: 'Corner bumpers', hook: 'Screen lip', wall: 'Fit and walls', back: 'Fit and walls' };
+let sectionCard = false;
+function openGroup(title) {
+  openSpot = null;
+  for (const sec of $('controls').children) sec.classList.toggle('open', sec.dataset.group === title);
+  for (const o of spots) o.el?.classList.remove('on');
+  $('card').hidden = false;
+  $('card').scrollTop = 0;
+  document.body.classList.add('card-open');
+  sectionCard = true;
+}
 function closePart(refit = true) {
+  sectionCard = false;
   openSpot = null;
   $('card').hidden = true;
   document.body.classList.remove('card-open');
-  for (const o of spots) o.el.classList.remove('on');
+  for (const o of spots) o.el?.classList.remove('on');
   if (refit) fitView(true);
 }
 function flyTo(target, position) {
@@ -502,6 +626,7 @@ function placeDots() {
   if (!on) return;
   const eye = new THREE.Vector3();
   for (const q of spots) {
+    if (!q.el) continue;
     eye.copy(perspCamera.position).sub(tmpVec.set(...q.at));
     q.el.classList.toggle('behind', eye.x * q.n[0] + eye.y * q.n[1] + eye.z * q.n[2] < 0);
     const depth = tmpVec.set(...q.at).applyMatrix4(perspCamera.matrixWorldInverse).z;
@@ -510,7 +635,145 @@ function placeDots() {
     q.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
   }
 }
-$('cardClose').addEventListener('click', () => closePart());
+$('cardClose').addEventListener('click', () => closePart(currentView === '3d'));
+
+// ---------- Click zones ----------
+// The parts that come from Apple's drawings (side controls, bottom openings, camera window) are clickable patches
+// shaped like the part, glowing softly; hover lights one up and names it, a click opens its settings.
+const zoneGroup = new THREE.Group();
+zoneGroup.renderOrder = 4;
+scene.add(zoneGroup);
+const ZONE_COLOR = new THREE.Color(0xfff1b8);
+let zones = [], zoneHover = -1;
+const zoneTip = Object.assign(document.createElement('div'), { className: 'zone-tip' });
+zoneTip.hidden = true;
+canvas.parentElement.append(zoneTip);
+function roundedRectShape(w, h, r) {
+  const s = new THREE.Shape(), x = -w / 2, y = -h / 2;
+  r = Math.max(0.01, Math.min(r, w / 2 - 0.005, h / 2 - 0.005));
+  s.moveTo(x + r, y);
+  s.lineTo(x + w - r, y); s.absarc(x + w - r, y + r, r, -Math.PI / 2, 0);
+  s.lineTo(x + w, y + h - r); s.absarc(x + w - r, y + h - r, r, 0, Math.PI / 2);
+  s.lineTo(x + r, y + h); s.absarc(x + r, y + h - r, r, Math.PI / 2, Math.PI);
+  s.lineTo(x, y + r); s.absarc(x + r, y + r, r, Math.PI, Math.PI * 1.5);
+  return s;
+}
+// Local axes of each face: x along u, y along v, z out of the case (right-handed).
+const ZONE_FACES = {
+  right: { ex: [0, 1, 0], ey: [0, 0, 1], ez: [1, 0, 0], pos: (z, uc, vc) => [z.depth[0], uc, vc] },
+  left: { ex: [0, -1, 0], ey: [0, 0, 1], ez: [-1, 0, 0], pos: (z, uc, vc) => [-z.depth[0], uc, vc] },
+  bottom: { ex: [1, 0, 0], ey: [0, 0, 1], ez: [0, -1, 0], pos: (z, uc, vc) => [uc, -z.depth[0], vc] },
+  top: { ex: [1, 0, 0], ey: [0, 0, -1], ez: [0, 1, 0], pos: (z, uc, vc) => [uc, z.depth[0], vc] },
+  back: { ex: [1, 0, 0], ey: [0, -1, 0], ez: [0, 0, -1], pos: (z, uc, vc) => [uc, vc, -z.depth[0]] },
+};
+// A band along the outline (corner bumpers): quads between consecutive points, from `inner` to just outside the
+// bumper, v0..v1 high, closed at both ends.
+function pathGeometry(z, grow) {
+  const pos = [], idx = [], n = z.pts.length, v0 = z.v0 - grow, v1 = z.v1 + grow;
+  for (const [x, y, nx, ny, w] of z.pts) {
+    const ri = z.inner, ro = z.base + z.bumper * w + z.pad + grow * 0.6;
+    pos.push(x + nx * ri, y + ny * ri, v0, x + nx * ro, y + ny * ro, v0, x + nx * ro, y + ny * ro, v1, x + nx * ri, y + ny * ri, v1);
+  }
+  const segs = z.closed ? n : n - 1;
+  for (let i = 0; i < segs; i++) for (let k = 0; k < 4; k++) {
+    const a = i * 4 + k, b = i * 4 + ((k + 1) % 4), j = ((i + 1) % n) * 4 - i * 4; // j: offset to the next point
+    idx.push(a, b, b + j, a, b + j, a + j);
+  }
+  const L = (n - 1) * 4;
+  if (!z.closed) idx.push(0, 1, 2, 0, 2, 3, L, L + 2, L + 1, L, L + 3, L + 2);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setIndex(idx);
+  return geo;
+}
+function zonePiece(z, grow, opacity) {
+  if (z.face === 'path') {
+    const mat = new THREE.MeshBasicMaterial({ color: ZONE_COLOR, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    const m = new THREE.Mesh(pathGeometry(z, grow), mat);
+    m.renderOrder = 4;
+    return m;
+  }
+  const w = z.u1 - z.u0 + 2 * grow, h = z.v1 - z.v0 + 2 * grow;
+  const shape = roundedRectShape(w, h, z.r + grow);
+  if (z.frame) { // only a rim of that width glows; the middle stays clear
+    const f = z.frame + grow, hole = roundedRectShape(Math.max(0.1, w - 2 * f), Math.max(0.1, h - 2 * f), Math.max(0.05, z.r + grow - f));
+    shape.holes.push(new THREE.Path(hole.getPoints(12).reverse()));
+  }
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: z.depth[1] - z.depth[0] + grow * 0.3, bevelEnabled: false, curveSegments: 10 });
+  const mat = new THREE.MeshBasicMaterial({ color: ZONE_COLOR, transparent: true, opacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  const m = new THREE.Mesh(geo, mat);
+  const f = ZONE_FACES[z.face];
+  m.matrixAutoUpdate = false;
+  m.matrix.makeBasis(new THREE.Vector3(...f.ex), new THREE.Vector3(...f.ey), new THREE.Vector3(...f.ez)).setPosition(...f.pos(z, (z.u0 + z.u1) / 2, (z.v0 + z.v1) / 2));
+  m.renderOrder = 4;
+  return m;
+}
+function buildZones() {
+  for (const o of zoneGroup.children) { o.geometry.dispose(); o.material.dispose(); }
+  zoneGroup.clear();
+  zones = [];
+  spots.forEach((q, i) => {
+    if (!q.zone) return;
+    const list = Array.isArray(q.zone) ? q.zone : [q.zone];
+    const cores = list.map((z) => zonePiece(z, 0, 0.3)), halos = list.map((z) => zonePiece(z, 0.35, 0.06));
+    // the clickable area: the glowing pieces, or a separate invisible one (the back glows only on its edge)
+    const hits = q.hit ? [zonePiece(q.hit, 0, 0)] : cores;
+    if (q.hit) { hits[0].material.colorWrite = false; hits[0].renderOrder = 0; }
+    for (const h of hits) h.userData.zone = zones.length;
+    zoneGroup.add(...halos, ...cores, ...(q.hit ? hits : []));
+    zones.push({ spot: i, cores, halos, hits, soft: list.map((z) => (z.soft ? 0.55 : 1)) });
+  });
+  zoneHover = -1;
+}
+// Everything pulses softly; the one under the pointer lights up; the part whose settings are open goes dark, so
+// the glow never covers what is being changed.
+function stepZones() {
+  zoneGroup.visible = currentView === '3d' && !!model;
+  if (!zoneGroup.visible) return;
+  const t = performance.now() / 1000, pulse = 0.5 + 0.5 * Math.sin(t * 2.6);
+  zones.forEach((zn, k) => {
+    const on = zn.spot === openSpot, hot = k === zoneHover && !on;
+    zn.cores.forEach((m, j) => { m.material.opacity = on ? 0 : (hot ? 0.7 : 0.14 + 0.16 * pulse) * zn.soft[j]; });
+    zn.halos.forEach((m, j) => { m.material.opacity = on ? 0 : (hot ? 0.25 : 0.02 + 0.05 * pulse) * zn.soft[j]; });
+  });
+}
+const zoneRay = new THREE.Raycaster();
+function zoneAt(clientX, clientY) {
+  if (currentView !== '3d' || !zones.length) return -1;
+  const rect = canvas.getBoundingClientRect();
+  zoneRay.setFromCamera(new THREE.Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1), perspCamera);
+  const hits = zoneRay.intersectObjects(zones.flatMap((zn) => zn.hits), false);
+  if (!hits.length) return -1;
+  const solids = [];
+  if (caseGroup.visible && caseObj && caseMode === 'solid') solids.push(caseObj.meshObj);
+  if (ringGroup.visible && ringObj && ringMode === 'solid') solids.push(ringObj.meshObj);
+  const wall = solids.length ? zoneRay.intersectObjects(solids, false)[0] : null;
+  if (wall && wall.distance < hits[0].distance - 0.05) return -1; // the patch is behind the case
+  return hits[0].object.userData.zone;
+}
+let zoneDown = null;
+canvas.addEventListener('pointerdown', (e) => { zoneDown = currentView === '3d' && e.button === 0 ? [e.clientX, e.clientY] : null; });
+canvas.addEventListener('pointermove', (e) => {
+  if (e.buttons) return;
+  const k = zoneAt(e.clientX, e.clientY);
+  zoneHover = k;
+  canvas.style.cursor = k >= 0 ? 'pointer' : '';
+  zoneTip.hidden = k < 0;
+  if (k >= 0) {
+    const rect = canvas.parentElement.getBoundingClientRect();
+    zoneTip.textContent = spots[zones[k].spot].label;
+    zoneTip.style.transform = `translate(${(e.clientX - rect.left).toFixed(0)}px, ${(e.clientY - rect.top - 14).toFixed(0)}px)`;
+  }
+});
+canvas.addEventListener('pointerleave', () => { zoneHover = -1; zoneTip.hidden = true; canvas.style.cursor = ''; });
+canvas.addEventListener('pointerup', (e) => {
+  if (!zoneDown || e.button !== 0) return;
+  const moved = Math.hypot(e.clientX - zoneDown[0], e.clientY - zoneDown[1]);
+  zoneDown = null;
+  if (moved > 5) return;
+  const k = zoneAt(e.clientX, e.clientY);
+  if (k >= 0) { zoneTip.hidden = true; openPart(zones[k].spot); }
+});
 
 function fitView(smooth = false) {
   if (currentView !== '3d') {
@@ -592,9 +855,9 @@ function updateSectionUI() {
     btn.setAttribute('aria-pressed', String(btn.dataset.flank === currentFlank));
   }
   $('sectionOpts').hidden = !isSec;
-  $('caliper').hidden = !isSec;
   document.body.classList.toggle('section', isSec);
-  if (isSec) closePart(false);
+  if (isSec && openSpot != null) closePart(false);
+  for (const b of $('controls').querySelectorAll('button[data-view]')) b.hidden = b.dataset.view === currentView;
   if (isSec && model) {
     const axis = VIEWS[currentView].axis;
     const rng = cutRange(model.dims, axis);
@@ -646,6 +909,12 @@ function rebuildSectionCaps() {
   const casePolys = sliceManifold(model.case, axis, cut);
   addCapPolygons(casePolys, axis, cut, capOffset, caseCapMat, caseCapEdgeMat);
   for (const p of casePolys) activeCapContours.push(p);
+  // the camera ring, fitted
+  if (model.ring && ringMode !== 'hidden') {
+    const ringPolys = sliceManifold(model.ring, axis, cut);
+    addCapPolygons(ringPolys, axis, cut, capOffset, ringCapMat, ringCapEdgeMat);
+    for (const p of ringPolys) activeCapContours.push(p);
+  }
 
   if (phoneMode !== 'hidden') {
     const phonePolys = sliceManifold(model.phone, axis, cut);
@@ -694,6 +963,17 @@ function applySectionCamera(resetFraming) {
     orthoControls.target.set(...cfg.target);
     updateOrthoFrustum();
     orthoControls.update();
+    // With the settings card open beside a section, frame the cut in the room left of the card.
+    const card = $('card');
+    if (!card.hidden && !matchMedia('(max-width: 760px)').matches) {
+      const px = (card.getBoundingClientRect().width + 14) / 2;
+      const perPx = (orthoCamera.right - orthoCamera.left) / orthoCamera.zoom / viewW;
+      orthoCamera.updateMatrixWorld();
+      const right = new THREE.Vector3().setFromMatrixColumn(orthoCamera.matrixWorld, 0).multiplyScalar(px * perPx);
+      orthoControls.target.add(right);
+      orthoCamera.position.add(right);
+      orthoControls.update();
+    }
   } else {
     // Keep user pan/zoom when sliding cut or rebuilding params; only shift along cut axis.
     if (axis === 'z') {
@@ -784,6 +1064,11 @@ function renderCaliperPanel() {
     ['Hook overlap', m.hookOverlap, nom.hookOverlap],
     ['Gap under hook', m.hookGap, nom.hookGap],
     ['Side clearance', m.clearanceSide, nom.clearanceSide],
+    ...(ringMeasured ? [
+      ['Ring out of back', ringMeasured.ringOut, dm.ring ? dm.ring.standsOut : null],
+      ['Lens to ring face', ringMeasured.lensOverRingFace, dm.p.cameraRecess],
+      ['Lens to table', ringMeasured.lensToTable, null],
+    ] : []),
   ];
 
   const html = [
@@ -1035,10 +1320,12 @@ window.addEventListener('keydown', (e) => {
 
 renderer.setAnimationLoop(() => {
   stepFlight();
+  stepRingAnimation();
   activeControls.update();
   renderer.render(scene, activeCamera);
   if (currentView === '3d' && grid) grid.visible = perspCamera.position.z > 0;
   placeDots();
+  stepZones();
   if (currentView !== '3d') renderDimOverlay();
 });
 
@@ -1078,20 +1365,25 @@ function rebuild() {
     return false;
   }
   lastError = null;
-  if (model) { model.case.delete(); model.phone.delete(); model.phoneBody.delete(); }
+  if (model) { model.case.delete(); model.phone.delete(); model.phoneBody.delete(); model.ring?.delete(); }
   model = next;
-  toObject(model.case.getMesh(), caseGroup, material, edgeMat);
+  caseObj = toObject(model.case.getMesh(), caseGroup, material, edgeMat);
+  if (model.ring) ringObj = toObject(model.ring.getMesh(), ringGroup, ringMat, edgeMat); else { clearGroup(ringGroup); ringObj = null; }
+  applyRing();
   const phObj = toObject(model.phone.getMesh(), phoneGroup, phoneMode === 'solid' ? solidPhoneMat : ghostMat, phoneEdgeMat);
   phoneMeshObj = phObj.meshObj;
   phoneEdgesObj = phObj.edgeObj;
   applyPhoneModeToScene();
   lastInfo = buildInfo(model);
+  ringMeasured = model.ring ? measureRing(model) : null; // ~0.2 s: once per build, and only with a ring
+  if (lastInfo.cameraRing) lastInfo.cameraRing.measured = ringMeasured;
   const d = model.dims;
   const g = lastInfo.parts.case.grams;
   $('stats').innerHTML = [
     ['Phone', `${d.ph.name}<br>${fmt(d.W)} × ${fmt(d.H)} × ${fmt(d.D)} mm`],
     ['Case outside', `${fmt(d.outer.width)} × ${fmt(d.outer.height)} × ${fmt(d.outer.thickness)} mm`],
     ['Material', `${fmt(lastInfo.parts.case.volumeCm3)} cm³<br>TPU ~${Math.round(g.tpu)} g · PLA ~${Math.round(g.pla)} g`],
+    ...(lastInfo.cameraRing ? [['Camera ring', `${fmt(lastInfo.cameraRing.size[0])} × ${fmt(lastInfo.cameraRing.size[1])} mm, ${fmt(lastInfo.cameraRing.plateThickness)} mm plate, ${fmt(lastInfo.cameraRing.standsOut)} mm out of the back<br>TPU ~${fmt(lastInfo.parts.ring.grams.tpu)} g, second STL`]] : []),
     ['Fit', `wall ${fmt(d.sideOut)} mm, back ${fmt(d.c + d.back)} mm to the phone`],
     ['Back', `${fmt(d.back)} mm effective${d.backRaised ? ` (raised from ${fmt(d.backRequested)})` : ''}`],
     ['Camera', lastInfo.camera.summary],
@@ -1117,7 +1409,8 @@ function rebuild() {
   $('busy').classList.remove('on');
   $('busy').textContent = 'Computing…';
   $('download').disabled = false;
-  $('downloadPhone').disabled = false;
+  $('downloadLabel').textContent = model.ring ? 'Download STLs (zip)' : 'Download STL';
+  $('download').title = model.ring ? 'One zip with the case and the camera ring' : '';
   window.dispatchEvent(new CustomEvent('phonecase:change', { detail: lastInfo }));
   return true;
 }
@@ -1132,9 +1425,9 @@ function showWarnings() {
   for (const w of list) ul.append(Object.assign(document.createElement('li'), { textContent: w }));
   box.append(ul);
 }
-function saveFile(stl, name) {
+function saveFile(data, name, type = 'model/stl') {
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([stl], { type: 'model/stl' }));
+  a.href = URL.createObjectURL(new Blob([data], { type }));
   a.download = name;
   document.body.append(a);
   a.click();
@@ -1143,7 +1436,8 @@ function saveFile(stl, name) {
 function download() {
   flush();
   if (!model) return;
-  saveFile(buildSTL(model, 'case'), stlFileName(model.params));
+  const f = buildDownload(model);
+  saveFile(f.data, f.name, f.type);
 }
 function downloadPhone() {
   flush();
@@ -1199,6 +1493,13 @@ function setView(name, opts = {}) {
   }
   currentView = norm;
   clearFreeMeasure();
+  if (norm !== '3d') setRingPlaying(false);
+  applyRing();
+  if (norm !== prevView) {
+    if (SECTION_GROUP[norm]) openGroup(SECTION_GROUP[norm]);
+    else if (sectionCard) closePart(false);
+    if (norm !== '3d') { measureDrawer.show(); measureDrawer.hideLater(4000); }
+  }
   applySectionCamera(true);
   updateMeasurements();
   return { view: currentView, flank: currentFlank, cut: currentCut };
@@ -1207,6 +1508,15 @@ function setView(name, opts = {}) {
 $('phoneMode').addEventListener('click', (e) => {
   const btn = e.target.closest('button[data-mode]');
   if (btn) setPhoneMode(btn.dataset.mode);
+});
+$('visToggle').addEventListener('click', () => {
+  const open = $('visPanel').hidden;
+  $('visPanel').hidden = !open;
+  $('visToggle').setAttribute('aria-expanded', String(open));
+});
+for (const part of ['case', 'ring']) $(`${part}Mode`).addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-mode]');
+  if (btn) setPartMode(part, btn.dataset.mode);
 });
 $('viewGroup').addEventListener('click', (e) => {
   const btn = e.target.closest('button[data-view]');
@@ -1264,7 +1574,43 @@ $('copyLink').addEventListener('click', async () => {
 
 // ---------- Startup ----------
 $('download').addEventListener('click', download);
-$('downloadPhone').addEventListener('click', downloadPhone);
+
+// ---------- Camera ring: in / out ----------
+// 0 = fitted, 1 = lifted out through the front of the case: the way it goes in (from the inside, before the
+// phone, which is hidden while the ring is out). The slider sets it, Animate plays it in and out.
+function ringTravel() {
+  return model ? model.dims.outer.thickness + 14 : 30;
+}
+function applyRing() {
+  ringGroup.position.z = currentView === '3d' ? ringT * ringTravel() : 0; // section views: fitted
+  ringGroup.visible = !!model?.ring;
+  $('ringRow').hidden = !model?.ring || currentView !== '3d';
+  $('ringSlider').value = String(Math.round(ringT * 100));
+  $('ringVal').textContent = ringT < 0.005 ? 'fitted' : `${Math.round(ringT * ringTravel())} mm out`;
+  applyPhoneModeToScene();
+}
+function setRingPosition(t) {
+  ringT = Math.min(1, Math.max(0, Number(t) || 0));
+  applyRing();
+  return ringT;
+}
+function setRingPlaying(on) {
+  ringPlaying = !!on && !!model?.ring;
+  ringPhase = Math.acos(1 - 2 * ringT) / Math.PI; // carry on from where it is
+  ringLast = performance.now();
+  $('ringPlay').setAttribute('aria-pressed', String(ringPlaying));
+  $('ringPlay').textContent = ringPlaying ? '❚❚ Pause' : '▶ Animate';
+  return ringPlaying;
+}
+function stepRingAnimation() {
+  if (!ringPlaying) return;
+  const now = performance.now();
+  ringPhase = (ringPhase + (now - ringLast) / 3600) % 2; // 3.6 s out, 3.6 s back in
+  ringLast = now;
+  setRingPosition((1 - Math.cos(Math.PI * ringPhase)) / 2);
+}
+$('ringSlider').addEventListener('input', (e) => { setRingPlaying(false); setRingPosition(Number(e.target.value) / 100); });
+$('ringPlay').addEventListener('click', () => setRingPlaying(!ringPlaying));
 $('fit').addEventListener('click', () => closePart());
 canvas.addEventListener('pointerdown', () => { flight = null; });
 canvas.addEventListener('wheel', () => { flight = null; }, { passive: true });
@@ -1292,8 +1638,9 @@ Module({ wasmBinary })
   });
 showNotice(notices);
 
+$('aiTab').insertAdjacentHTML('afterbegin', AI_ICON);
 mountAiButton({
-  container: $('ai'),
+  button: $('aiTab'),
   label: 'Use with AI',
   getPrompt: () => { flush(); return phoneCasePrompt(params, location.origin + location.pathname); },
 });
@@ -1341,11 +1688,15 @@ window.phoneCase = {
   getInfo: () => infoNow(),
   schema: () => buildSchema(),
   // part: 'case' (print pose, on the bed) | 'phone' (reference body); format: 'arraybuffer' (default) | 'base64'.
+  // camera ring (cameraRing): 0 = fitted .. 1 = lifted out through the front; play = animate in and out
+  setRingPosition: (t) => setRingPosition(t),
+  playRing: (on = true) => setRingPlaying(on),
   getSTL: (part = 'case', opts = {}) => (typeof part === 'object' ? stlNow('case', part?.format ?? 'arraybuffer') : stlNow(part, opts?.format ?? 'arraybuffer')),
   download: () => download(),
   downloadPhone: () => downloadPhone(),
   setGhost: (on) => setGhost(on),
   setPhoneMode: (mode) => setPhoneMode(mode),
+  setPartMode: (part, mode) => setPartMode(part, mode),
   setView: (name, opts = {}) => setView(name, opts),
   getMeasurements: (opts) => measurementsNow(opts),
 };

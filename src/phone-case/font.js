@@ -1,7 +1,7 @@
 // Single-stroke font for the line of text engraved under the picture: every glyph is a few centre lines, engraved
 // at one groove width, so even small letters print back-down as clean grooves (no thin islands, no bridges).
-// Units: cap height 6, x right, y up from the baseline. Capitals only (lower case is set in capitals, accents are
-// dropped); digits and a little punctuation.
+// Units: cap height 6, x-height 4.2, descenders to -1.8, x right, y up from the baseline. Capitals and lower case
+// (kept as typed), digits, a little punctuation, and grave / acute / circumflex / diaeresis accents over any letter.
 
 const arc = (cx, cy, rx, ry, a0, a1, n = Math.max(6, Math.ceil(Math.abs(a1 - a0) / 15))) => {
   const out = [];
@@ -66,14 +66,59 @@ const G = {
   ')': [2, [arc(-1.6, 3, 3.4, 3.4, 60, -60)]],
   '&': [4.4, [[[4.4, 0], [1.2, 4], ...arc(1.9, 4.8, 1.2, 1.2, 230, -50), [0.9, 2.6], ...arc(1.8, 1.4, 1.6, 1.4, 160, 300), [4.2, 2.6]]]],
 };
+// Lower case: x-height 4.2, ascenders to 6, descenders to -1.8.
+const BOWL = arc(1.8, 2.1, 1.8, 2.1, 0, 360, 28), DOT = (x) => [[x, 5.5], [x, 5.7]];
+Object.assign(G, {
+  a: [3.6, [BOWL, [[3.6, 4.2], [3.6, 0]]]],
+  b: [3.6, [[[0, 6], [0, 0]], BOWL.map(([x, y]) => [x, y])]],
+  c: [3.4, [arc(1.9, 2.1, 1.9, 2.1, 40, 320)]],
+  d: [3.6, [BOWL, [[3.6, 6], [3.6, 0]]]],
+  e: [3.6, [[[0.05, 2.1], [3.6, 2.1], ...arc(1.8, 2.1, 1.8, 2.1, 0, 315)]]],
+  f: [2.8, [[...arc(2.2, 4.9, 1.1, 1.1, 30, 180), [1.1, 0]], [[0, 4.2], [2.5, 4.2]]]],
+  g: [3.6, [BOWL, [[3.6, 4.2], [3.6, -0.2], ...arc(1.8, -0.2, 1.8, 1.6, 0, -165)]]],
+  h: [3.4, [[[0, 6], [0, 0]], [...arc(1.7, 2.5, 1.7, 1.7, 180, 0), [3.4, 0]]]],
+  i: [0.6, [[[0.3, 0], [0.3, 4.2]], DOT(0.3)]],
+  j: [1.8, [[[1.5, 4.2], [1.5, -0.8], ...arc(0.5, -0.8, 1, 1, 0, -160)], DOT(1.5)]],
+  k: [3.3, [[[0, 6], [0, 0]], [[3.2, 4.2], [0, 1.6]], [[1.1, 2.5], [3.3, 0]]]],
+  l: [0.6, [[[0.3, 6], [0.3, 0]]]],
+  m: [5.2, [[[0, 0], [0, 4.2]], [...arc(1.3, 2.9, 1.3, 1.3, 180, 0), [2.6, 0]], [...arc(3.9, 2.9, 1.3, 1.3, 180, 0), [5.2, 0]]]],
+  n: [3.4, [[[0, 0], [0, 4.2]], [...arc(1.7, 2.5, 1.7, 1.7, 180, 0), [3.4, 0]]]],
+  o: [3.8, [arc(1.9, 2.1, 1.9, 2.1, 0, 360, 28)]],
+  p: [3.6, [[[0, 4.2], [0, -1.8]], BOWL]],
+  q: [3.6, [BOWL, [[3.6, 4.2], [3.6, -1.8]]]],
+  r: [2.6, [[[0, 0], [0, 4.2]], arc(2.1, 2.3, 2.1, 1.9, 180, 55)]],
+  s: [3.2, [[...arc(1.6, 3.15, 1.5, 1.05, 25, 270), ...arc(1.6, 1.05, 1.6, 1.05, 90, -155)]]],
+  t: [2.6, [[[1, 5.6], [1, 0.9], ...arc(2, 0.9, 1, 0.9, 180, 300)], [[0, 4.2], [2.6, 4.2]]]],
+  u: [3.4, [[[0, 4.2], [0, 1.7], ...arc(1.7, 1.7, 1.7, 1.7, 180, 360)], [[3.4, 4.2], [3.4, 0]]]],
+  v: [3.4, [[[0, 4.2], [1.7, 0], [3.4, 4.2]]]],
+  w: [4.6, [[[0, 4.2], [1.1, 0], [2.3, 3], [3.5, 0], [4.6, 4.2]]]],
+  x: [3.4, [[[0, 0], [3.4, 4.2]], [[0, 4.2], [3.4, 0]]]],
+  y: [3.4, [[[0, 4.2], [1.58, 0]], [[3.4, 4.2], [0.8, -1.8]]]],
+  z: [3.4, [[[0, 4.2], [3.4, 4.2], [0, 0], [3.4, 0]]]],
+});
+// Accents (combining marks after NFD): drawn over the letter, higher over capitals; i and j lose their dot.
+const MARKS = {
+  '\u0300': (c, b) => [[[c - 0.5, b + 1.1], [c + 0.4, b]]],
+  '\u0301': (c, b) => [[[c - 0.4, b], [c + 0.5, b + 1.1]]],
+  '\u0302': (c, b) => [[[c - 0.8, b], [c, b + 0.9], [c + 0.8, b]]],
+  '\u0308': (c, b) => [[[c - 0.7, b + 0.3], [c - 0.7, b + 0.5]], [[c + 0.7, b + 0.3], [c + 0.7, b + 0.5]]],
+};
+const ACCENTED = [...'aeiouAEIOU'].flatMap((v) => Object.keys(MARKS).map((m) => (v + m).normalize('NFC'))).join('');
 const SPACING = 1.2; // between letters, in font units
-export const TEXT_CHARS = Object.keys(G).join('');
+export const TEXT_CHARS = Object.keys(G).join('') + ACCENTED;
 export const TEXT_MAX = 32;
 
-// What can be engraved: capitals, no accents, only the characters the font has, single spaces, at most TEXT_MAX.
+// What can be engraved, as typed (upper and lower case kept): only the characters the font has, with the four
+// accents it draws (other accents are dropped, the letter stays), single spaces, at most TEXT_MAX characters.
 export function normalizeText(v) {
-  const s = String(v ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase();
-  return [...s].filter((ch) => ch in G).join('').replace(/\s+/g, ' ').trim().slice(0, TEXT_MAX);
+  const out = [];
+  for (const ch of String(v ?? '').normalize('NFD')) {
+    if (ch in G) out.push(ch);
+    else if (ch in MARKS && out.length && /[A-Za-z]/.test(out[out.length - 1].slice(-1)) && out[out.length - 1].length === 1) out[out.length - 1] += ch;
+    else if (/\s/.test(ch)) out.push(' ');
+  }
+  const s = out.join('').replace(/ +/g, ' ').trim().normalize('NFC');
+  return [...s].slice(0, TEXT_MAX).join('');
 }
 
 // Centre lines of a line of text in font units (cap height 6, baseline y = 0), starting at x = 0.
@@ -81,7 +126,10 @@ export function textStrokes(text) {
   const strokes = [];
   let x = 0;
   for (const ch of normalizeText(text)) {
-    const [w, ss] = G[ch];
+    const [base, ...marks] = [...ch.normalize('NFD')];
+    let [w, ss] = G[base];
+    if (marks.length && (base === 'i' || base === 'j')) ss = ss.slice(0, -1); // dotless under an accent
+    if (marks.length) ss = [...ss, ...marks.flatMap((m) => MARKS[m](w / 2, base === base.toUpperCase() ? 6.7 : 5.1))];
     for (const s of ss) strokes.push(s.map(([u, v]) => [x + u, v]));
     x += w + SPACING;
   }

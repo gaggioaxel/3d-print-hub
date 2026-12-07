@@ -1,0 +1,222 @@
+{
+  "model": "iphone-14-pro",
+  "phone": {
+    "name": "iPhone 14 Pro",
+    "width": 71.45,
+    "height": 147.46,
+    "depth": 7.85,
+    "magsafe": true,
+    "confidence": {
+      "body": "high: width/height/depth, the plan corner outline and the side section are all tabulated by Apple",
+      "display": "high",
+      "camera": "high for plateau, protrusions, lenses, flash, mic; cornerRadius measured on the to-scale vector outline",
+      "buttons": "high (centres, half-lengths, heights across the thickness and protrusion are all labelled)",
+      "bottom": "high for the connector keepout, opening and the labelled holes; the unlabelled hole centres are interpolated"
+    },
+    "notes": [
+      "Top edge: nothing to open (no holes, no buttons).",
+      "Front: the receiver / front mic slot (14.40 x 0.75) sits right at the top edge of the glass, under the lip: with sensorRelief the hook is cut away there. Dynamic Island, ambient light and proximity keep-outs lie well inside the screen.",
+      "Apple: case thickness on the back max 2.1 mm (MagSafe); no magnets on the back except MagSafe; no metal contact; case must not touch the glass.",
+      "The camera stands 4.18 mm proud of the back glass (plateau 1.85): protectCamera makes the whole back about 4.3 mm thick, well beyond the 2.1 mm MagSafe limit. Apple also gives keep-out cones above the camera glass (rear camera 1: 38.23 deg, 2: 88.90 deg, 3: 127.74 deg, flash 112 / 157 deg, LiDAR 62.08 deg) that a back raised above the lenses enters near the plateau: these cones are not modelled.",
+      "The SIM tray is on the LEFT side (centre 86.24 from the top), flush, can stay covered.",
+      "The plan corner and the side section come from Apple's own tables (outlineCorner, sectionProfile): neither is a circular arc. Camera plateau corner radius: measured on the vector outline (Apple gives none). Proximity keep-out stored as its bounding stadium."
+    ],
+    "sources": [
+      "https://developer.apple.com/download/files/accessories/dimensional-drawings/iphone-14-pro.pdf (sheet 1 = PDF page 2, sheet 2 = page 3, drawing dated 2022-09-21)"
+    ]
+  },
+  "outer": {
+    "width": 75.25,
+    "height": 151.26,
+    "thickness": 14.05,
+    "unit": "mm"
+  },
+  "wallToPhone": 1.9,
+  "backToPhone": 4.58,
+  "back": {
+    "requested": 1.4,
+    "effective": 4.28,
+    "raisedByCameraProtection": true
+  },
+  "lip": {
+    "requested": 1.2,
+    "effective": 1.62,
+    "overlap": 0.6,
+    "screenGap": 0.8,
+    "hookGap": 0.8,
+    "undersideChamferDeg": 55
+  },
+  "camera": {
+    "topAboveBackGlass": 4.18,
+    "protected": true,
+    "recessBelowBackFace": 0.4,
+    "sticksOutMm": 0,
+    "summary": "camera recessed by 0.4 mm (protected)"
+  },
+  "bumpers": {
+    "thickness": 4,
+    "coverageDeg": 90,
+    "edge": "smooth",
+    "edgeAngleDeg": null,
+    "style": "hollow",
+    "requestedStyle": "hollow",
+    "shell": 0.8,
+    "pocketVolumeCm3": 5.03
+  },
+  "patterns": {
+    "back": null,
+    "sides": null,
+    "estimatedMaterialSaved": {
+      "cm3": 0,
+      "grams": {
+        "tpu": 0,
+        "pla": 0
+      }
+    }
+  },
+  "openings": {
+    "camera": {
+      "x0": 27.33,
+      "y0": 2.19,
+      "width": 41.93,
+      "height": 43.42,
+      "margin": 1
+    },
+    "buttons": {
+      "style": "cover",
+      "cutouts": [
+        "ring-silent"
+      ],
+      "covered": [
+        "volume-up",
+        "volume-down",
+        "side-power"
+      ],
+      "gapOverButton": 0.1,
+      "coverThickness": 1.35
+    },
+    "switch": {
+      "margin": 0.5,
+      "alongSide": 0.5,
+      "acrossThickness": 0.5,
+      "length": 6.92,
+      "height": 3.35,
+      "limited": false
+    },
+    "bottom": [
+      "lightning",
+      "mic-left",
+      "speaker"
+    ],
+    "grille": {
+      "style": "holes",
+      "rows": [
+        {
+          "name": "mic-left",
+          "style": "holes",
+          "holes": 3,
+          "opening": [
+            1.93,
+            3.13
+          ],
+          "post": 1.09
+        },
+        {
+          "name": "speaker",
+          "style": "holes",
+          "holes": 5,
+          "opening": [
+            1.93,
+            3.13
+          ],
+          "post": 0.7
+        }
+      ]
+    },
+    "portPosts": {
+      "width": 3,
+      "clearanceToPort": 2,
+      "roomForPlug": 12.76
+    },
+    "mergedGroups": []
+  },
+  "parts": {
+    "case": {
+      "volumeCm3": 49.92,
+      "grams": {
+        "tpu": 60.4,
+        "pla": 61.9
+      }
+    }
+  },
+  "material": {
+    "recommended": "TPU 95A",
+    "densityGcm3": {
+      "tpu": 1.21,
+      "pla": 1.24
+    },
+    "note": "Rigid PLA/PETG cases are hard to fit: the lip does not flex over the phone. Use TPU 95A."
+  },
+  "printing": [
+    "Print with the back on the bed and the opening up: the STL is already in that orientation, no supports needed.",
+    "Material: TPU 95A recommended (flexible, the lip snaps over the phone). Rigid PLA/PETG: increase the clearance and expect a hard fit.",
+    "TPU tips: print slowly (20-30 mm/s), retraction minimal, 3 perimeters, 15-20% infill."
+  ],
+  "files": {
+    "case": "phone-case_iphone-14-pro.stl"
+  },
+  "params": {
+    "model": "iphone-14-pro",
+    "wall": 1.6,
+    "back": 1.4,
+    "clearance": 0.3,
+    "lip": 1.2,
+    "topRound": 1,
+    "lipOverlap": 0.6,
+    "screenGap": 0.8,
+    "hookAngle": 55,
+    "cameraMargin": 1,
+    "cameraRecess": 0.4,
+    "buttonMargin": 0.5,
+    "buttonGap": 0.1,
+    "switchMargin": 0.5,
+    "portPillars": 3,
+    "portClearance": 2,
+    "bumper": 4,
+    "bumperAngle": 90,
+    "bumperEdgeAngle": 80,
+    "bumperShell": 0.8,
+    "backPatternDepth": 0.6,
+    "backPatternSize": 6,
+    "backPatternWeb": 1.6,
+    "artWidth": 56,
+    "artY": 0,
+    "artDepth": 0.6,
+    "patternMargin": 2.5,
+    "sidePatternDepth": 0.6,
+    "sidePatternSize": 3,
+    "sidePatternSpacing": 2.5,
+    "buttons": "cover",
+    "bumperStyle": "hollow",
+    "bumperEdge": "smooth",
+    "grille": "holes",
+    "backArt": "none",
+    "artRotate": "auto",
+    "backPattern": "none",
+    "backPatternMode": "through",
+    "sidePattern": "none",
+    "sidePatternMode": "relief",
+    "protectCamera": true,
+    "sensorRelief": true
+  },
+  "warnings": [
+    "Effective back thickness 4.28 mm is above the 2.1 mm Apple allows for MagSafe (raised by the camera protection): wireless charging and magnets may work poorly (total gap to the phone: 4.58 mm). Camera protection may weaken MagSafe: it is your choice, lower cameraRecess or turn protectCamera off to prefer MagSafe.",
+    "Lip height raised from 1.2 to 1.62 mm: the sloped underside of the hook needs that much room.",
+    "Front sensor relief interrupts the top screen hook over the notch/sensors to keep Apple's front keep-out cones clear.",
+    "Hollow bumper pocket shortened on 1 corner (4 of 96 slices left solid) to stay 0.8 mm clear of openings."
+  ],
+  "url": "https://gaggioaxel.github.io/3d-print-hub/phone-case/?model=iphone-14-pro",
+  "written": [
+    "stl/iphone-14-pro/phone-case_iphone-14-pro.stl"
+  ]
+}
